@@ -1,6 +1,7 @@
 # Kasva
 
 Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
+Robotun üstünde yük asansörü, önündeki yarıkta 180 derece gören bir lidar vardır.
 Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider,
 SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar.
 
@@ -73,6 +74,17 @@ ros2 launch kasva_bringup sim.launch.py world:=obstacles
 ros2 run teleop_twist_keyboard teleop_twist_keyboard   # ikinci terminalde
 ```
 
+### Yük asansörü
+
+Herhangi bir simülasyon açıkken hedef yüksekliği metre olarak gönderin
+(`0.0` aşağıda, `0.12` en yukarıda):
+
+```bash
+ros2 topic pub --once /lift/position std_msgs/msg/Float64 "{data: 0.12}"
+```
+
+Asansörün o anki yüksekliği `/joint_states` içindeki `lift_joint` değeridir.
+
 ### Sadece robot modeli
 
 ```bash
@@ -100,8 +112,10 @@ ros2 launch kasva_description display.launch.py
 | Konu | Tip | Yön |
 |---|---|---|
 | `/cmd_vel` | `geometry_msgs/Twist` | robota |
+| `/lift/position` | `std_msgs/Float64` | robota, asansörün hedef yüksekliği (m) |
+| `/joint_states` | `sensor_msgs/JointState` | robottan, tekerler ve asansör |
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | robottan |
-| `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz |
+| `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz, öndeki 180 derece |
 | `/camera/image_raw` | `sensor_msgs/Image` | robottan, 30 Hz |
 | `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
 | `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` (`odom` çerçevesinde) veya Nav2 hedefi |
@@ -113,6 +127,17 @@ ros2 launch kasva_description display.launch.py
 Hız, denetleyici kazançları ve hedef noktalar `src/kasva_bringup/config/` altındadır.
 Nav2 ve AMCL ayarları `nav2.yaml`, haritalama ayarları `slam.yaml` dosyasındadır.
 `--symlink-install` ile derlediyseniz dosyayı kaydedip launch'ı yeniden başlatmak yeterlidir.
+
+Robotun görünümü `src/kasva_description/meshes/` altındaki `.glb` dosyalarıdır ve Blender
+betiğiyle üretilir. Değiştirmek için betiği düzenleyip çalıştırın, sonra yeniden derleyin:
+
+```bash
+blender -b -P src/kasva_description/scripts/build_meshes.py
+```
+
+Çarpışma kutuları, sensör yerleri ve kameranın eğimi (`camera_pitch`)
+`kasva.urdf.xacro` içindedir. Gövde ölçüsü değişirse `nav2.yaml` içindeki `footprint` ile
+`obstacle_avoider.yaml` içindeki koridor genişlikleri de değişmelidir.
 
 Yeni pist eklemek için `src/kasva_gazebo/scripts/generate_tracks.py` içindeki `TRACKS`
 sözlüğüne kapalı bir eğri ekleyip betiği çalıştırın. Ardından pistin adını
@@ -128,7 +153,9 @@ colcon test-result --verbose
 
 ## Bilinen sınırlar
 
-- `obstacle_avoid.launch.py` yalnızca anlık lidar verisine bakar, harita tutmaz. U biçimli
+- Lidar robotun arkasını görmez. Yanından geçilen engeller kısa süre hatırlanır, ama
+  arkadan yaklaşan bir şey fark edilmez.
+- `obstacle_avoid.launch.py` yalnızca yakın çevreyi bilir, harita tutmaz. U biçimli
   çıkmazlarda takılabilir; 30 saniye yaklaşamazsa hedefi atlar.
   Böyle yerlerde `navigate.launch.py` kullanın.
 - Aynı launch'ta konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.

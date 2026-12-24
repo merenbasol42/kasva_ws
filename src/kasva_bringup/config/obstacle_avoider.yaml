@@ -12,11 +12,13 @@ obstacle_avoider:
     kp: 2.0                    # yön hatası kazancı
 
     # Yön seçimi
-    corridor_half_width: 0.30  # m, robotun yarı genişliği (0.19) + pay
+    corridor_half_width: 0.42  # m, dönerken köşelerin süpürdüğü yarıçap (0.41) + pay
+    side_half_width: 0.34      # m, robotun yarı genişliği (0.275) + pay; yandaki engeller için
     lookahead: 2.0             # m, bundan uzaktaki engeller önemsiz
-    min_clearance: 0.45        # m, bundan kapalı yönler elenir
+    min_clearance: 0.60        # m, robotun ortasından; bundan kapalı yönler elenir
     goal_weight: 1.0           # büyüdükçe hedefe daha doğrudan gider
-    clearance_weight: 1.5      # büyüdükçe engelden daha erken kaçar
+    clearance_weight: 2.0      # büyüdükçe engelden daha erken kaçar
     smooth_weight: 0.4         # büyüdükçe kararını daha az değiştirir
+    memory_radius: 1.5         # m, lidarın görmediği yan ve arkada bu kadar yakını hatırlar
 
     data_timeout: 0.5          # s, sensör verisi kesilirse dur

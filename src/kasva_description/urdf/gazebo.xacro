@@ -11,10 +11,12 @@
       <lidar>
         <scan>
           <horizontal>
-            <samples>360</samples>
+            <!-- Yarık yalnızca öne açık: 180 derece, 1 derece arayla. Işınlar yarım
+                 derecelere düşer; Gazebo tam 45 derecede yarığın kenarını engel sanıyor -->
+            <samples>180</samples>
             <resolution>1</resolution>
-            <min_angle>${-pi}</min_angle>
-            <max_angle>${pi - 2 * pi / 360}</max_angle>
+            <min_angle>${radians(-89.5)}</min_angle>
+            <max_angle>${radians(89.5)}</max_angle>
           </horizontal>
         </scan>
         <range>
@@ -70,6 +72,14 @@
       <tf_topic>tf</tf_topic>
       <frame_id>odom</frame_id>
       <child_frame_id>base_footprint</child_frame_id>
+    </plugin>
+    <!-- Asansör: hedef yükseklik (m) gelir, plaka sabit hızla oraya gider ve orada durur -->
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>lift_joint</joint_name>
+      <topic>lift/position</topic>
+      <use_velocity_commands>true</use_velocity_commands>
+      <cmd_max>${lift_speed}</cmd_max>
     </plugin>
     <plugin filename="gz-sim-joint-state-publisher-system"
             name="gz::sim::systems::JointStatePublisher">

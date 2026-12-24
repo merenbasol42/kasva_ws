@@ -27,7 +27,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true
-      Marker Scale: 0.3
+      Marker Scale: 0.2
   Global Options:
     Fixed Frame: base_footprint
     Background Color: 48; 48; 48
@@ -38,13 +38,13 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/Orbit
       Name: Current View
-      Distance: 1.5
+      Distance: 1.8
       Focal Point:
         X: 0
         Y: 0
-        Z: 0
-      Pitch: 1.0
-      Yaw: 3.14
+        Z: 0.18
+      Pitch: 0.45
+      Yaw: 0.5
 Window Geometry:
   Width: 1400
   Height: 900

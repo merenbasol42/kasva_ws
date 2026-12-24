@@ -3,17 +3,35 @@
 
   <xacro:include filename="macros.xacro"/>
 
-  <!-- Ölçüler: metre, kilogram, radyan -->
-  <xacro:property name="chassis_x" value="0.40"/>
-  <xacro:property name="chassis_y" value="0.28"/>
-  <xacro:property name="chassis_z" value="0.10"/>
-  <xacro:property name="chassis_offset_z" value="0.03"/>
+  <!-- Ölçüler: metre, kilogram, radyan. Görsel modeller scripts/build_meshes.py ile
+       üretilir; buradaki ölçüler oradakilerle aynı olmalı. -->
+  <xacro:property name="chassis_x" value="0.74"/>
+  <xacro:property name="chassis_y" value="0.55"/>
+  <xacro:property name="chamfer" value="0.09"/>
+  <xacro:property name="chassis_bottom" value="0.035"/>
+  <xacro:property name="chassis_top" value="0.30"/>
   <xacro:property name="wheel_radius" value="0.08"/>
-  <xacro:property name="wheel_width" value="0.04"/>
-  <xacro:property name="wheel_y" value="${chassis_y / 2 + wheel_width / 2 + 0.005}"/>
+  <xacro:property name="wheel_width" value="0.05"/>
+  <xacro:property name="wheel_y" value="0.247"/>
   <xacro:property name="caster_radius" value="0.029"/>
-  <xacro:property name="caster_x" value="0.15"/>
-  <xacro:property name="chassis_top" value="${chassis_offset_z + chassis_z / 2}"/>
+  <xacro:property name="caster_x" value="0.27"/>
+  <xacro:property name="caster_y" value="0.16"/>
+  <xacro:property name="plate_x" value="0.52"/>
+  <xacro:property name="plate_y" value="0.40"/>
+  <xacro:property name="plate_z" value="0.010"/>
+  <xacro:property name="plate_gap" value="0.006"/>
+  <!-- Levha aşağıdayken üst yüzü gövde kenarının bu kadar altında -->
+  <xacro:property name="plate_recess" value="0.003"/>
+  <xacro:property name="cavity_floor" value="0.18"/>
+  <xacro:property name="lift_travel" value="0.12"/>
+  <xacro:property name="lift_speed" value="0.04"/>
+  <!-- Lidar öndeki yarığın (yerden 12-15 cm) ortasında -->
+  <xacro:property name="lidar_x" value="0.29"/>
+  <xacro:property name="lidar_z" value="0.135"/>
+  <xacro:property name="camera_x" value="0.41"/>
+  <xacro:property name="camera_z" value="0.19"/>
+  <!-- Kamera yere doğru eğik: çizgi takibi için zemini görmesi gerekir -->
+  <xacro:property name="camera_pitch" value="0.5"/>
 
   <!-- base_footprint yerde, base_link teker ekseninde -->
   <link name="base_footprint"/>
@@ -23,55 +41,92 @@
     <origin xyz="0 0 ${wheel_radius}"/>
   </joint>
 
+  <!-- Çarpışma: köşeleri pahlı alt gövde birbirini kesen iki kutu, levhanın
+       indiği açıklığın çevresi dört duvardır. -->
+  <xacro:property name="body_height" value="${chassis_top - chassis_bottom}"/>
+  <xacro:macro name="body_collision" params="x0 x1 y0 y1 z0 z1">
+    <collision>
+      <origin xyz="${(x0 + x1) / 2} ${(y0 + y1) / 2} ${(z0 + z1) / 2 - wheel_radius}"/>
+      <geometry><box size="${x1 - x0} ${y1 - y0} ${z1 - z0}"/></geometry>
+    </collision>
+  </xacro:macro>
+  <xacro:property name="hx" value="${chassis_x / 2}"/>
+  <xacro:property name="hy" value="${chassis_y / 2}"/>
+  <xacro:property name="hole_x" value="${plate_x / 2 + plate_gap}"/>
+  <xacro:property name="hole_y" value="${plate_y / 2 + plate_gap}"/>
   <link name="base_link">
     <visual>
-      <origin xyz="0 0 ${chassis_offset_z}"/>
-      <geometry><box size="${chassis_x} ${chassis_y} ${chassis_z}"/></geometry>
-      <material name="orange"/>
+      <origin xyz="0 0 ${-wheel_radius}"/>
+      <geometry><mesh filename="package://kasva_description/meshes/chassis.glb"/></geometry>
     </visual>
-    <visual>
-      <origin xyz="0 0 ${chassis_top + 0.005}"/>
-      <geometry><box size="${chassis_x - 0.04} ${chassis_y - 0.04} 0.01"/></geometry>
-      <material name="dark"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 ${chassis_offset_z}"/>
-      <geometry><box size="${chassis_x} ${chassis_y} ${chassis_z}"/></geometry>
-    </collision>
-    <xacro:box_inertial mass="5.0" x="${chassis_x}" y="${chassis_y}" z="${chassis_z}"/>
+    <xacro:body_collision x0="${-hx}" x1="${hx}" y0="${-hy + chamfer}" y1="${hy - chamfer}"
+                          z0="${chassis_bottom}" z1="${cavity_floor}"/>
+    <xacro:body_collision x0="${-hx + chamfer}" x1="${hx - chamfer}" y0="${-hy}" y1="${hy}"
+                          z0="${chassis_bottom}" z1="${cavity_floor}"/>
+    <xacro:body_collision x0="${hole_x}" x1="${hx}" y0="${-hy + chamfer}" y1="${hy - chamfer}"
+                          z0="${cavity_floor}" z1="${chassis_top}"/>
+    <xacro:body_collision x0="${-hx}" x1="${-hole_x}" y0="${-hy + chamfer}" y1="${hy - chamfer}"
+                          z0="${cavity_floor}" z1="${chassis_top}"/>
+    <xacro:body_collision x0="${-hx + chamfer}" x1="${hx - chamfer}" y0="${hole_y}" y1="${hy}"
+                          z0="${cavity_floor}" z1="${chassis_top}"/>
+    <xacro:body_collision x0="${-hx + chamfer}" x1="${hx - chamfer}" y0="${-hy}" y1="${-hole_y}"
+                          z0="${cavity_floor}" z1="${chassis_top}"/>
+    <xacro:box_inertial mass="30.0" x="${chassis_x}" y="${chassis_y}" z="${body_height}"/>
   </link>
 
-  <xacro:wheel name="left" y="${wheel_y}"/>
-  <xacro:wheel name="right" y="${-wheel_y}"/>
-  <xacro:caster name="front" x="${caster_x}"/>
-  <xacro:caster name="rear" x="${-caster_x}"/>
+  <xacro:wheel name="left" y="${wheel_y}" side="1"/>
+  <xacro:wheel name="right" y="${-wheel_y}" side="-1"/>
+  <xacro:caster name="front_left" x="${caster_x}" y="${caster_y}"/>
+  <xacro:caster name="front_right" x="${caster_x}" y="${-caster_y}"/>
+  <xacro:caster name="rear_left" x="${-caster_x}" y="${caster_y}"/>
+  <xacro:caster name="rear_right" x="${-caster_x}" y="${-caster_y}"/>
 
-  <!-- Lidar: şasinin ortasında, üstte -->
+  <!-- Yük asansörü: 0 iken levha gövdenin içinde. Orijin levhanın alt yüzünde. -->
+  <link name="lift_link">
+    <visual>
+      <geometry><mesh filename="package://kasva_description/meshes/lift.glb"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${plate_z / 2}"/>
+      <geometry><box size="${plate_x} ${plate_y} ${plate_z}"/></geometry>
+    </collision>
+    <xacro:box_inertial mass="4.0" x="${plate_x}" y="${plate_y}" z="${plate_z}"/>
+  </link>
+  <joint name="lift_joint" type="prismatic">
+    <parent link="base_link"/>
+    <child link="lift_link"/>
+    <origin xyz="0 0 ${chassis_top - plate_recess - plate_z - wheel_radius}"/>
+    <axis xyz="0 0 1"/>
+    <!-- Çalışma aralığı 0..lift_travel, hızı lift_speed'dir (gazebo.xacro). Limitler bilerek
+         daha geniş: Gazebo, konum ya da hız limitine dayanmış ekleme verilen komutu
+         uygulamıyor; levhaya düşen bir yük asansörü limite itip kilitliyordu. -->
+    <limit lower="-0.02" upper="${lift_travel + 0.001}" effort="5000" velocity="5.0"/>
+  </joint>
+
+  <!-- Lidar: yarığın içinde, önündeki 180 dereceyi görür -->
   <link name="lidar_link">
     <visual>
-      <geometry><cylinder radius="0.04" length="0.04"/></geometry>
-      <material name="black"/>
+      <geometry><mesh filename="package://kasva_description/meshes/lidar.glb"/></geometry>
     </visual>
-    <xacro:cylinder_inertial mass="0.15" radius="0.04" length="0.04"/>
+    <xacro:cylinder_inertial mass="0.15" radius="0.033" length="0.03"/>
   </link>
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_link"/>
-    <origin xyz="0 0 ${chassis_top + 0.03}"/>
+    <origin xyz="${lidar_x} 0 ${lidar_z - wheel_radius}"/>
   </joint>
 
-  <!-- Kamera: önde, yere 45 derece bakıyor -->
+  <!-- Kamera: ön yüzde, acil stop butonunun altında -->
   <link name="camera_link">
     <visual>
-      <geometry><box size="0.02 0.08 0.03"/></geometry>
-      <material name="black"/>
+      <geometry><mesh filename="package://kasva_description/meshes/camera.glb"/></geometry>
     </visual>
-    <xacro:box_inertial mass="0.05" x="0.02" y="0.08" z="0.03"/>
+    <xacro:box_inertial mass="0.07" x="0.025" y="0.09" z="0.025"/>
   </link>
   <joint name="camera_joint" type="fixed">
     <parent link="base_link"/>
     <child link="camera_link"/>
-    <origin xyz="${chassis_x / 2 + 0.01} 0 ${chassis_top + 0.05}" rpy="0 ${pi / 4} 0"/>
+    <origin xyz="${camera_x} 0 ${camera_z - wheel_radius}" rpy="0 ${camera_pitch} 0"/>
   </joint>
 
   <!-- Görüntü ekseni: z ileri, x sağ, y aşağı (OpenCV düzeni) -->
