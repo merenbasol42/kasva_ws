@@ -1,0 +1,21 @@
+line_follower:
+  ros__parameters:
+    # Hız
+    max_speed: 0.5       # m/s, düz yolda
+    min_speed: 0.15      # m/s, çizgi kenara kaydığında
+    max_turn: 2.0        # rad/s
+
+    # PD denetleyici (hata: çizginin görüntü ortasından sapması, -1..1)
+    kp: 2.0
+    kd: 0.15
+
+    # Görüntü
+    threshold: 70        # bundan koyu pikseller çizgidir (0-255)
+    roi_top: 0.35        # bakılan bandın üst sınırı (0: görüntünün üstü)
+    roi_bottom: 0.75     # bakılan bandın alt sınırı (1: görüntünün altı)
+    min_area: 0.003      # bandın alanına oranla en küçük çizgi
+
+    # Çizgi kaybolunca
+    search_turn: 0.8     # rad/s, arama dönüşü
+    search_time: 8.0     # s, sonra durup bekler
+    image_timeout: 0.5   # s, görüntü kesilirse dur

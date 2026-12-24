@@ -1,0 +1,109 @@
+# Kasva
+
+Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
+Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider.
+
+## Kurulum
+
+Ubuntu 24.04 ve ROS 2 Jazzy gerekir.
+
+```bash
+cd ~/Projects/kasva_ws
+source /opt/ros/jazzy/setup.bash
+rosdep install --from-paths src --ignore-src -r -y
+colcon build --symlink-install
+```
+
+Her yeni terminalde:
+
+```bash
+source ~/Projects/kasva_ws/install/setup.bash
+```
+
+## Çalıştırma
+
+Simülasyon kendiliğinden başlar, Play'e basmak gerekmez. Kapatmak için `Ctrl+C`.
+
+### Çizgi takibi
+
+```bash
+ros2 launch kasva_bringup line_follow.launch.py track:=curvy
+```
+
+Pistler: `oval` (kolay, varsayılan), `curvy` (sağlı sollu viraj), `eight` (kendini kesen sekiz).
+
+### Engelden kaçma
+
+```bash
+ros2 launch kasva_bringup obstacle_avoid.launch.py
+```
+
+Robot engelli alanın iki ucu arasında gidip gelir. RViz'de **2D Goal Pose** ile bir
+yere tıklarsanız devriyeyi bırakıp oraya gider.
+
+### Klavyeyle sürme
+
+```bash
+ros2 launch kasva_bringup sim.launch.py world:=obstacles
+ros2 run teleop_twist_keyboard teleop_twist_keyboard   # ikinci terminalde
+```
+
+### Sadece robot modeli
+
+```bash
+ros2 launch kasva_description display.launch.py
+```
+
+### Ortak seçenekler
+
+| Seçenek | Varsayılan | Anlamı |
+|---|---|---|
+| `headless:=true` | `false` | Gazebo penceresini açmaz |
+| `rviz:=false` | `true` | RViz'i açmaz |
+
+## Paketler
+
+| Paket | İçerik |
+|---|---|
+| `kasva_description` | Robotun URDF modeli, sensörleri ve Gazebo eklentileri |
+| `kasva_gazebo` | Dünyalar, pistler, ROS-Gazebo köprü ayarı |
+| `kasva_control` | `line_follower` ve `obstacle_avoider` düğümleri |
+| `kasva_bringup` | Launch dosyaları, düğüm ayarları, RViz düzeni |
+
+## Konular
+
+| Konu | Tip | Yön |
+|---|---|---|
+| `/cmd_vel` | `geometry_msgs/Twist` | robota |
+| `/odom`, `/tf` | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | robottan |
+| `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz |
+| `/camera/image_raw` | `sensor_msgs/Image` | robottan, 30 Hz |
+| `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
+| `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` hedefi (`odom` çerçevesinde) |
+
+## Ayarlar
+
+Hız, denetleyici kazançları ve hedef noktalar `src/kasva_bringup/config/` altındadır.
+`--symlink-install` ile derlediyseniz dosyayı kaydedip launch'ı yeniden başlatmak yeterlidir.
+
+Yeni pist eklemek için `src/kasva_gazebo/scripts/generate_tracks.py` içindeki `TRACKS`
+sözlüğüne kapalı bir eğri ekleyip betiği çalıştırın. Ardından pistin adını
+`sim.launch.py` ve `line_follow.launch.py` içindeki `track` seçeneklerine ekleyip
+yeniden derleyin.
+
+## Testler
+
+```bash
+colcon test --packages-select kasva_control
+colcon test-result --verbose
+```
+
+## Bilinen sınırlar
+
+- Engelden kaçma yalnızca anlık lidar verisine bakar, harita tutmaz. U biçimli
+  çıkmazlarda takılabilir; 30 saniye yaklaşamazsa hedefi atlar.
+- Konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
+- Launch dosyaları Gazebo'yu `GZ_IP=127.0.0.1` ile yerel makineye sabitler. Gazebo'ya
+  başka bir makineden bağlanacaksanız `GZ_IP` değişkenini kendiniz ayarlayın.
+
+Projenin önceki sürümü (gerçek robot düğümleri dahil) `old` branch'indedir.
