@@ -1,5 +1,5 @@
 """
-Simülasyonu engelli alanla açar ve Nav2 ile hedefe gider.
+Simülasyonu engelli alanla (ya da world:=warehouse ile depoyla) açar, Nav2 ile hedefe gider.
 
 Harita verilmezse SLAM Toolbox haritayı sürüş sırasında çıkarır:
 
@@ -38,6 +38,9 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument(
+            'world', default_value='obstacles', choices=['obstacles', 'warehouse'],
+            description='Gazebo dünyası'),
+        DeclareLaunchArgument(
             'map', default_value='',
             description='Kayıtlı haritanın .yaml dosyası; boşsa SLAM ile harita çıkarılır'),
         DeclareLaunchArgument('headless', default_value='false'),
@@ -46,7 +49,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([share, 'launch', 'sim.launch.py'])),
             launch_arguments={
-                'world': 'obstacles',
+                'world': LaunchConfiguration('world'),
                 'track': 'none',
                 'headless': LaunchConfiguration('headless'),
                 'rviz': LaunchConfiguration('rviz'),

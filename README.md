@@ -3,7 +3,8 @@
 Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
 Robotun üstünde yük asansörü, önündeki yarıkta 180 derece gören bir lidar vardır.
 Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider,
-SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar.
+SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar. Depoda bir yük
+rafının altına girip onu kaldırır ve başka bir yere bırakır.
 
 ## Kurulum
 
@@ -34,6 +35,20 @@ ros2 launch kasva_bringup line_follow.launch.py track:=curvy
 ```
 
 Pistler: `oval` (kolay, varsayılan), `curvy` (sağlı sollu viraj), `eight` (kendini kesen sekiz).
+
+### Depo: yük taşıma
+
+```bash
+ros2 launch kasva_bringup warehouse.launch.py
+```
+
+Robot yeşil alandaki rafın önüne gider, ayaklarını lidarla bulup altına girer, asansörle
+kaldırır, mavi alana götürüp bırakır. `loop:=true` verirseniz rafı iki alan arasında
+sürekli taşır. Rafı tutan özel bir Gazebo eklentisi yoktur; raf asansörün üstünde
+kendi ağırlığı ve sürtünmeyle durur.
+
+Alma ve bırakma yerleri `src/kasva_bringup/config/warehouse.yaml` içindeki `pickup` ve
+`dropoff` değerleridir. Yerdeki boyalı alanlar ise `warehouse.sdf` içindedir.
 
 ### Engelden kaçma
 
@@ -104,7 +119,7 @@ ros2 launch kasva_description display.launch.py
 |---|---|
 | `kasva_description` | Robotun URDF modeli, sensörleri ve Gazebo eklentileri |
 | `kasva_gazebo` | Dünyalar, pistler, ROS-Gazebo köprü ayarı |
-| `kasva_control` | `line_follower` ve `obstacle_avoider` düğümleri |
+| `kasva_control` | `line_follower`, `obstacle_avoider` ve `load_carrier` düğümleri |
 | `kasva_bringup` | Launch dosyaları, düğüm ayarları, RViz düzeni |
 
 ## Konular
@@ -135,9 +150,20 @@ betiğiyle üretilir. Değiştirmek için betiği düzenleyip çalıştırın, s
 blender -b -P src/kasva_description/scripts/build_meshes.py
 ```
 
+Deponun haritası (`maps/depo.yaml`) SLAM ile değil, dünya dosyasından üretilir.
+`warehouse.sdf` içindeki duvar, raf ya da engelleri değiştirirseniz yeniden üretin:
+
+```bash
+python3 src/kasva_bringup/scripts/generate_map.py
+```
+
+Yük rafının ölçüleri robota göre seçilmiştir; nedenleri `load_rack/model.sdf` başında
+yazar. Ayakların yerini değiştirirseniz `kasva_control/rack.py` içindeki `LEGS` ile
+`warehouse.yaml` içindeki `loaded_footprint` da değişmelidir.
+
 Çarpışma kutuları, sensör yerleri ve kameranın eğimi (`camera_pitch`)
 `kasva.urdf.xacro` içindedir. Gövde ölçüsü değişirse `nav2.yaml` içindeki `footprint` ile
-`obstacle_avoider.yaml` içindeki koridor genişlikleri de değişmelidir.
+`warehouse.yaml` içindeki sınırlar ve `obstacle_avoider.yaml` içindeki koridor genişlikleri de değişmelidir.
 
 Yeni pist eklemek için `src/kasva_gazebo/scripts/generate_tracks.py` içindeki `TRACKS`
 sözlüğüne kapalı bir eğri ekleyip betiği çalıştırın. Ardından pistin adını
@@ -158,7 +184,9 @@ colcon test-result --verbose
 - `obstacle_avoid.launch.py` yalnızca yakın çevreyi bilir, harita tutmaz. U biçimli
   çıkmazlarda takılabilir; 30 saniye yaklaşamazsa hedefi atlar.
   Böyle yerlerde `navigate.launch.py` kullanın.
-- Aynı launch'ta konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
+- Depoda raf hedefin yaklaşık 10 cm yakınına bırakılır; hata AMCL'nin konum hatasıdır.
+  Robot rafın altından geri geri çıkar ve bu sırada arkasını görmez.
+- `obstacle_avoid.launch.py` içinde konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
   `navigate.launch.py` bu kaymayı lidarla düzeltir.
 - Launch dosyaları Gazebo'yu `GZ_IP=127.0.0.1` ile yerel makineye sabitler. Gazebo'ya
   başka bir makineden bağlanacaksanız `GZ_IP` değişkenini kendiniz ayarlayın.

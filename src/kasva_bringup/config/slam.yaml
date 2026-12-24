@@ -16,3 +16,7 @@ slam_toolbox:
     minimum_travel_distance: 0.2  # m
     minimum_travel_heading: 0.2   # rad
     minimum_time_interval: 0.2    # s
+
+    # Aynı yere dönünce konum en çok bunun yarısı kadar düzeltilir. Odometri iyi olduğu
+    # için küçük: varsayılan 8 m ile benzeyen iki raf karışıyor, harita kayıyordu
+    loop_search_space_dimension: 1.5   # m

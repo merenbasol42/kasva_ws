@@ -44,7 +44,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument(
-            'world', default_value='line', choices=['line', 'obstacles'],
+            'world', default_value='line', choices=['line', 'obstacles', 'warehouse'],
             description='Gazebo dünyası'),
         DeclareLaunchArgument(
             'track', default_value='none', choices=['none', 'oval', 'curvy', 'eight'],

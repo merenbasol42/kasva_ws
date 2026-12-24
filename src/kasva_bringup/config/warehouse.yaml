@@ -1,0 +1,22 @@
+# Depo görevi: raf pickup'tan alınır, dropoff'a bırakılır
+load_carrier:
+  ros__parameters:
+    # Raf yerleri: x, y (m), yaw (rad), harita çerçevesinde. yaw robotun rafın altına
+    # giriş yönüdür; o yönün tersinde approach_distance + 0.5 m boş yer olmalı.
+    # Raf Gazebo'da pickup'a konur. Yerdeki boyalı alanlar warehouse.sdf içindedir.
+    pickup: [9.3, 2.6, 0.0]
+    dropoff: [1.0, -2.6, 3.1416]
+    loop: false                # true: rafı iki yer arasında sürekli taşır
+
+    approach_distance: 1.5     # m, Nav2 rafın bu kadar önüne getirir, gerisi düz sürüş
+    dock_speed: 0.2            # m/s, rafın altına girip çıkarken
+    lift_height: 0.12          # m
+    nav_attempts: 3            # Nav2 bu kadar kez gidemezse görev durur
+    data_timeout: 0.5          # s, sensör verisi kesilirse dur
+
+    # Nav2'ye bildirilen robot sınırı: x1, y1, x2, y2, ... (m). Yüksüz olan
+    # nav2.yaml içindekiyle aynı, yüklü olan rafın genişliğini de kapsar.
+    footprint: [0.41, 0.05, 0.37, 0.185, 0.28, 0.275, -0.28, 0.275, -0.37, 0.185,
+                -0.37, -0.185, -0.28, -0.275, 0.28, -0.275, 0.37, -0.185, 0.41, -0.05]
+    loaded_footprint: [0.41, 0.05, 0.31, 0.43, -0.31, 0.43, -0.37, 0.185,
+                       -0.37, -0.185, -0.31, -0.43, 0.31, -0.43, 0.41, -0.05]
