@@ -76,6 +76,8 @@ local_costmap:
         scan:
           topic: /scan
           data_type: LaserScan
+          # Yazılmazsa 0 sayılır ve 13.5 cm yükseklikteki lidarın gördüğü her şey atılır
+          max_obstacle_height: 2.0  # m
           marking: true
           clearing: true
           obstacle_max_range: 8.0
@@ -113,6 +115,8 @@ global_costmap:
         scan:
           topic: /scan
           data_type: LaserScan
+          # Yazılmazsa 0 sayılır ve 13.5 cm yükseklikteki lidarın gördüğü her şey atılır
+          max_obstacle_height: 2.0  # m
           marking: true
           clearing: true
           obstacle_max_range: 8.0
