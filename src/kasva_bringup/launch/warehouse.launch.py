@@ -1,11 +1,14 @@
 """
-Depoyu ve görev arayüzünü açar. Görevler arayüzde hazırlanıp oynatılır.
+Depoyu açar. Görevler, gateway'in sunduğu web arayüzünde hazırlanıp oynatılır.
+Arayüzün adresi ve PIN'i çıktıya yazılır.
 
     ros2 launch kasva_bringup warehouse.launch.py
-    ros2 launch kasva_bringup warehouse.launch.py gui:=false mission:="Git gel"
+    ros2 launch kasva_bringup warehouse.launch.py mission:="Git gel"
+    ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,amcl
 """
 
 from pathlib import Path
+import re
 
 from ament_index_python.packages import get_package_share_directory
 from kasva_control.missions import list_sites, Site, SiteError
@@ -13,6 +16,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.logging import launch_config
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -20,9 +24,26 @@ from launch_ros.parameter_descriptions import ParameterValue
 SHARE = Path(get_package_share_directory('kasva_bringup'))
 
 
+def show_only(names):
+    """Terminalde yalnızca adı verilen programların loglarını ve bütün hataları bırakır."""
+    def visible(record):
+        # Kaydın adı: amcl-6, amcl-6-stderr. Launch'ın kendi iletilerinde numara yoktur
+        program = re.fullmatch(r'(.+)-\d+(-stdout|-stderr)?', record.name)
+        text = record.getMessage()
+        if '[rcl]' in text and 'localhost_only' in text.lower():
+            return False    # ROS_LOCALHOST_ONLY ayarlıysa her düğüm aynı uyarıyı basar
+        return (program is None or program[1] in names or record.levelname == 'ERROR'
+                or any(level in text for level in ('[ERROR]', '[FATAL]', '[Err]')))
+
+    launch_config.get_screen_handler().addFilter(visible)
+
+
 def start(context):
     def argument(name):
         return LaunchConfiguration(name).perform(context)
+
+    if argument('logs') != 'all':
+        show_only([name.strip() for name in argument('logs').split(',')])
 
     sites_dir = Path(argument('sites_dir')).expanduser().resolve()
     try:
@@ -67,10 +88,17 @@ def start(context):
                 'loop': argument('loop') == 'true',
             }],
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(str(SHARE / 'launch' / 'gui.launch.py')),
-            launch_arguments={'sites_dir': str(sites_dir), 'site': site.name}.items(),
-            condition=IfCondition(LaunchConfiguration('gui')),
+        Node(
+            package='kasva_gateway',
+            executable='gateway',
+            output='screen',
+            parameters=[{
+                'sites_dir': str(sites_dir),
+                'site': site.name,
+                'port': int(argument('port')),
+                'pin': ParameterValue(argument('pin'), value_type=str),
+            }],
+            condition=IfCondition(LaunchConfiguration('gateway')),
         ),
     ]
 
@@ -93,8 +121,15 @@ def generate_launch_description():
             'loop', default_value='false', choices=['true', 'false'],
             description='mission ile verilen görevi döngüde çalıştır'),
         DeclareLaunchArgument(
-            'gui', default_value='true', choices=['true', 'false'],
-            description='Görev arayüzünü aç'),
+            'gateway', default_value='true', choices=['true', 'false'],
+            description='Web arayüzünü ağa aç'),
+        DeclareLaunchArgument('port', default_value='8080', description='Gateway portu'),
+        DeclareLaunchArgument(
+            'pin', default_value='',
+            description='Cihazların gireceği PIN; boşsa robotun kendi ürettiği'),
+        DeclareLaunchArgument(
+            'logs', default_value='mission_runner,gateway',
+            description='Terminalde logu görünecek programlar, virgülle; hepsi için all'),
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='false'),
         OpaqueFunction(function=start),

@@ -1,0 +1,353 @@
+"""Cihazların bağlandığı WebSocket sunucusu. İletiler PROTOCOL.md içinde anlatılır."""
+
+import asyncio
+import hmac
+import itertools
+import json
+import time
+from urllib.parse import unquote
+
+from kasva_control.missions import SiteError
+from kasva_interfaces.msg import MissionStatus
+from tornado.httputil import parse_body_arguments
+from tornado.web import Application, RequestHandler, StaticFileHandler, stream_request_body
+from tornado.websocket import WebSocketClosedError, WebSocketHandler
+
+from .library import number, text
+
+PROTOCOL = 1
+LOGIN_TIMEOUT = 60.0    # s, PIN girmeyen bağlantı kapatılır
+MAX_FAILURES = 5        # bir adresten dakikada en çok bu kadar yanlış PIN
+HEARTBEAT = 1.0         # s, konum değişmese de bu aralıkla gönderilir
+MAX_AGE = 3.0           # s, robotu bundan eski bilgiyle hareket ettiren komut reddedilir
+STATES = {
+    MissionStatus.IDLE: 'idle', MissionStatus.RUNNING: 'running',
+    MissionStatus.SUCCEEDED: 'succeeded', MissionStatus.FAILED: 'failed',
+    MissionStatus.STOPPED: 'stopped'}
+NO_STATUS = {'connected': False, 'state': 'idle', 'site': '', 'mission': '', 'step': -1,
+             'resume_step': -1, 'round': 0, 'loaded': False, 'message': ''}
+
+
+def encode(kind, data):
+    return json.dumps({'type': kind, **data}, ensure_ascii=False)
+
+
+class Gateway:
+    """Bağlı cihazlara robotun durumunu dağıtır, komutlarını uygular."""
+
+    def __init__(self, library, link, pin, site='', web=None):
+        self.library = library
+        self.link = link
+        self.pin = pin
+        # Arayüz sayfalarının klasörü. --symlink-install dosyaları kısayol yapar, Tornado ise
+        # klasörün dışını gösteren kısayolu sunmaz; asılları nerede duruyorsa orası sunulur
+        self.web = web and (web / 'index.html').resolve().parent
+        self.site = site            # robotun bulunduğu depo
+        self.clients = set()        # PIN'i doğru giren cihazlar
+        self.failures = {}          # adres -> yanlış PIN zamanları
+        self.status = dict(NO_STATUS)
+        self.path = []
+        self.pose = None
+        self.pose_time = 0.0
+        # Başlat ve durdur iki ayrı servistir; geliş sıraları korunsun
+        self.robot_lock = asyncio.Lock()
+
+    def application(self):
+        # Ölü bağlantılar ping ile ayıklanır
+        pages = [(r'/(.*)', Page, {'path': str(self.web), 'default_filename': 'index.html'})]
+        return Application(
+            [('/ws', Client, {'gateway': self}), ('/sites', Upload, {'gateway': self}),
+             *(pages if self.web else [])],
+            websocket_ping_interval=10, websocket_max_message_size=256 * 1024)
+
+    # Robottan gelenler
+
+    def on_status(self, msg):
+        before = self.starts_loaded()
+        self.status = {
+            'connected': True, 'state': STATES.get(msg.state, 'idle'), 'site': msg.site,
+            'mission': msg.mission, 'step': msg.step, 'resume_step': msg.resume_step,
+            'round': msg.round, 'loaded': msg.loaded, 'message': msg.message}
+        self.site = msg.site or self.site
+        self.broadcast('status', self.status)
+        if self.status['state'] != 'running':
+            self.set_path([])
+        if before != self.starts_loaded():
+            self.refresh()
+
+    def on_path(self, msg):
+        if self.status['state'] == 'running':
+            self.set_path([[round(p.pose.position.x, 2), round(p.pose.position.y, 2)]
+                           for p in msg.poses[::3] + msg.poses[-1:]])
+
+    def set_path(self, path):
+        if path != self.path:
+            self.path = path
+            self.broadcast('path', {'points': path})
+
+    def poll(self):
+        """Saniyede birkaç kez çağrılır: konum ve görev yürütücünün varlığı."""
+        connected = self.link.connected()
+        if connected != self.status['connected']:
+            before = self.starts_loaded()
+            self.status = {**(self.status if connected else NO_STATUS), 'connected': connected}
+            self.broadcast('status', self.status)
+            if not connected:
+                self.set_path([])
+            if before != self.starts_loaded():
+                self.refresh()
+        pose = self.link.robot_pose()
+        pose = pose and [round(value, 3) for value in pose]
+        now = time.monotonic()
+        if pose != self.pose or now - self.pose_time >= HEARTBEAT:
+            self.pose, self.pose_time = pose, now
+            self.broadcast('robot', self.robot_view())
+
+    def robot_view(self):
+        return {'pose': self.pose and dict(zip(('x', 'y', 'yaw'), self.pose)),
+                'time': round(time.monotonic(), 2)}
+
+    def starts_loaded(self):
+        """Şimdi başlatılacak görev yükle mi başlar; çalışırken yük o görevindir."""
+        return self.status['loaded'] and self.status['state'] != 'running'
+
+    # Cihazlara gidenler
+
+    def broadcast(self, kind, data):
+        message = encode(kind, data)
+        for client in self.clients:
+            client.send(kind, message)
+
+    def refresh(self, site=None):
+        """Depoyu, onu açmış cihazlara yeniden gönderir. site verilmezse her depo için."""
+        for name in {c.site for c in self.clients if c.site and site in (None, c.site)}:
+            try:
+                kind, data = 'site', self.library.view(name, self.starts_loaded())
+            except (SiteError, OSError) as error:
+                kind, data = 'notice', {'message': str(error)}
+            message = encode(kind, data)
+            for client in self.clients:
+                if client.site == name:
+                    client.send(kind, message)
+
+    # Cihazlardan gelenler
+
+    def check_pin(self, address, pin):
+        now = time.monotonic()
+        recent = [t for t in self.failures.get(address, []) if now - t < 60]
+        if len(recent) >= MAX_FAILURES:
+            raise SiteError('Çok fazla yanlış PIN girildi. Bir dakika sonra yeniden deneyin')
+        if not hmac.compare_digest(pin.encode(errors='replace'), self.pin.encode()):
+            self.failures[address] = [*recent, now]
+            raise SiteError('PIN yanlış')
+        self.failures.pop(address, None)
+
+    def welcome(self, client):
+        """Yeni cihaza her şeyi gönderir ve robotun bulunduğu depoyu açar."""
+        self.clients.add(client)
+        sites = self.library.sites()
+        client.send('sites', self.sites_message())
+        client.send('status', encode('status', self.status))
+        client.send('robot', encode('robot', self.robot_view()))
+        client.send('path', encode('path', {'points': self.path}))
+        name = self.site if self.site in sites else next(iter(sites), '')
+        if name:
+            try:
+                self.open_site(client, name)
+            except (SiteError, OSError) as error:
+                client.send('notice', encode('notice', {'message': str(error)}))
+
+    def sites_message(self):
+        return encode('sites', {'sites': self.library.sites(), 'robot_site': self.site})
+
+    def create_site(self, *arguments):
+        name = self.library.create_site(*arguments)
+        for client in self.clients:
+            client.send('sites', self.sites_message())
+        return name
+
+    def open_site(self, client, name):
+        site_map = encode('map', self.library.map_view(name))
+        view = encode('site', self.library.view(name, self.starts_loaded()))
+        client.site = name
+        client.send('map', site_map)
+        client.send('site', view)
+
+    @staticmethod
+    def check_age(command):
+        """
+        Robotu hareket ettirecek komut taze mi.
+
+        Takılan bağlantı düzelince eski komutlar topluca gelebilir; kullanıcı çoktan
+        vazgeçmişken robot yola çıkmasın. Cihaz, robottan aldığı son zamanı geri yollar.
+        """
+        if not 0 <= time.monotonic() - number(command, 'time') + 0.01 <= MAX_AGE:
+            raise SiteError('Komut robota geç ulaştı, uygulanmadı. Yeniden deneyin')
+
+    async def run(self, client, command):
+        """Komutu uygular, sonucunu verir. Kullanıcıya gösterilecek hata SiteError'dır."""
+        op = command.get('op')
+        if op == 'open_site':
+            self.open_site(client, text(command, 'site'))
+        elif op == 'stop':
+            async with self.robot_lock:
+                await self.link.stop()
+        elif op == 'start':
+            step = command.get('step', 0)
+            if type(step) is not int or not 0 <= step < 2 ** 31:
+                raise SiteError("'step' sıfır ya da pozitif tam sayı olmalı")
+            self.check_age(command)
+            mission, site = text(command, 'mission'), client.site
+            async with self.robot_lock:
+                await self.link.start(site, mission, step)
+        elif op == 'resume':
+            self.check_age(command)
+            async with self.robot_lock:
+                if self.status['resume_step'] < 0:
+                    raise SiteError('Yarıda kalan görev yok')
+                await self.link.start(
+                    self.status['site'], self.status['mission'], self.status['resume_step'])
+        elif isinstance(op, str) and op in self.library.edits:
+            if not client.site:
+                raise SiteError('Önce bir depo açın')
+            result = self.library.edit(client.site, command)
+            self.refresh(client.site)
+            return result
+        else:
+            raise SiteError(f'Bilinmeyen komut: {op}')
+        return None
+
+
+class Client(WebSocketHandler):
+    """
+    Bağlı bir cihaz.
+
+    Gönderilecekler türüne göre tutulur: bağlantı yavaşsa eski konumlar birikmez,
+    yalnızca en yenisi gider.
+    """
+
+    def initialize(self, gateway):
+        self.gateway = gateway
+        self.site = ''          # cihazda açık olan depo
+        self.outbox = {}        # tür -> en yeni ileti
+        self.waiting = asyncio.Event()
+        self.reply_ids = itertools.count()
+        self.tasks = set()
+
+    def open(self):
+        self.set_nodelay(True)
+        self.login_timer = asyncio.get_running_loop().call_later(LOGIN_TIMEOUT, self.close)
+        self.launch(self.write_outbox())
+
+    def on_close(self):
+        self.login_timer.cancel()
+        self.gateway.clients.discard(self)
+        self.waiting.set()
+
+    def launch(self, coroutine):
+        task = asyncio.get_running_loop().create_task(coroutine)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    def send(self, key, message):
+        self.outbox[key] = message
+        self.waiting.set()
+
+    async def write_outbox(self):
+        try:
+            while self.ws_connection is not None:
+                await self.waiting.wait()
+                self.waiting.clear()
+                while self.outbox:
+                    await self.write_message(self.outbox.pop(next(iter(self.outbox))))
+        except WebSocketClosedError:
+            pass
+
+    def on_message(self, message):
+        try:
+            command = json.loads(message)
+        except (ValueError, RecursionError):
+            command = None
+        if not isinstance(command, dict):
+            self.reply(None, error='İleti JSON nesnesi olmalı')
+        elif self in self.gateway.clients:
+            # Beklemeden sıradaki iletiye geç: durdur, başlat'ın yanıtını beklemesin
+            self.launch(self.run(command))
+        else:
+            self.login(command)
+
+    def login(self, command):
+        try:
+            if command.get('op') != 'login':
+                raise SiteError('Önce PIN girin')
+            self.gateway.check_pin(self.request.remote_ip, text(command, 'pin'))
+        except SiteError as error:
+            self.reply(command.get('id'), error=str(error))
+            return
+        self.login_timer.cancel()
+        self.reply(command.get('id'), {'protocol': PROTOCOL})
+        self.gateway.welcome(self)
+
+    async def run(self, command):
+        try:
+            result = await self.gateway.run(self, command)
+        except (SiteError, OSError) as error:
+            self.reply(command.get('id'), error=str(error))
+        else:
+            self.reply(command.get('id'), result)
+
+    def reply(self, request_id, result=None, error=None):
+        data = {'id': request_id, 'ok': error is None}
+        data.update({'result': result} if error is None else {'message': error})
+        self.send(('reply', next(self.reply_ids)), encode('reply', data))
+
+
+@stream_request_body
+class Upload(RequestHandler):
+    """
+    Yeni depo: name, map (.yaml) ve image alanlı form.
+
+    Harita büyük olabilir. WebSocket'ten gelse arkasındaki durdur komutunu bekletirdi.
+    """
+
+    def initialize(self, gateway):
+        self.gateway = gateway
+        self.body = bytearray()
+
+    def prepare(self):
+        try:
+            self.gateway.check_pin(
+                self.request.remote_ip, unquote(self.request.headers.get('X-Pin', '')))
+        except SiteError as error:
+            self.refuse(403, error)
+
+    def data_received(self, chunk):
+        self.body += chunk
+
+    def post(self):
+        fields, files = {}, {}
+        parse_body_arguments(
+            self.request.headers.get('Content-Type', ''), bytes(self.body), fields, files)
+        try:
+            name = fields['name'][0].decode()
+            map_file, image = files['map'][0], files['image'][0]
+        except (KeyError, UnicodeDecodeError):
+            self.refuse(400, 'Ad ve harita dosyaları gerekli')
+            return
+        try:
+            self.write({'result': self.gateway.create_site(
+                name, map_file['body'], image['body'], image['filename'])})
+        except (SiteError, OSError) as error:
+            self.refuse(400, error)
+
+    def refuse(self, code, error):
+        self.set_status(code)
+        self.finish({'message': str(error)})
+
+
+class Page(StaticFileHandler):
+    """Arayüz sayfaları."""
+
+    def set_extra_headers(self, _):
+        # Robot güncellenince cihazda eski sürüm kalmasın
+        self.set_header('Cache-Control', 'no-cache')

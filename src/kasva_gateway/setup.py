@@ -2,7 +2,7 @@ from glob import glob
 
 from setuptools import find_packages, setup
 
-package_name = 'kasva_gui'
+package_name = 'kasva_gateway'
 
 setup(
     name=package_name,
@@ -11,18 +11,18 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/' + package_name + '/qml', glob('qml/*')),
+        ('share/' + package_name + '/web', glob('web/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='Mustafa Eren BAŞOL',
     maintainer_email='merenbasol@gmail.com',
-    description='Depo görevlerini hazırlama ve oynatma arayüzü',
+    description='Arayüz cihazlarının robota ağdan bağlandığı düğüm',
     license='MIT',
     extras_require={'test': ['pytest']},
     entry_points={
         'console_scripts': [
-            'mission_gui = kasva_gui.main:main',
+            'gateway = kasva_gateway.main:main',
         ],
     },
 )

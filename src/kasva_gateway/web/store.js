@@ -1,0 +1,191 @@
+// Ekranın gösterdiği her şey ve onu değiştiren komutlar.
+
+import { Link } from './link.js'
+
+export const state = {
+  sites: [], robotSite: '',
+  map: null,          // açık deponun haritası
+  site: null,         // açık deponun noktaları ve görevleri
+  status: null,
+  pose: null,
+  path: [],
+  mission: '',        // açık görev
+  point: '',          // seçili nokta
+  adding: false,      // haritaya nokta eklenmek üzere
+  tab: 'map',         // dar ekranda görünen bölüm
+  dialog: '',
+  toast: '',
+}
+
+let draw = () => {}
+let scheduled = false
+export function onUpdate(callback) { draw = callback }
+export function update() {
+  if (!scheduled) {
+    scheduled = true
+    requestAnimationFrame(() => { scheduled = false; draw() })
+  }
+}
+
+let toastTimer
+export function toast(message) {
+  state.toast = message
+  clearTimeout(toastTimer)
+  if (message)
+    toastTimer = setTimeout(() => toast(''), 6000)
+  update()
+}
+
+// Robottan gelenler
+
+let wanted = ''         // kullanıcının açtığı depo; yeniden bağlanınca da o kalsın
+let saved = null        // deponun robottaki hali
+let pending = 0         // yanıtı beklenen düzenlemeler
+let robotTime = 0
+
+const receive = {
+  sites({ sites, robot_site }) {
+    state.sites = sites
+    state.robotSite = robot_site
+  },
+  map(message) {
+    if (!wanted || message.site === wanted)
+      state.map = message
+  },
+  site(message) {
+    if (wanted && message.site !== wanted)
+      return
+    saved = message
+    if (!pending)
+      showSaved()
+  },
+  status(message) {
+    // Görevi başka bir cihaz başlattıysa da adımları görünsün
+    if (message.state === 'running' && state.status?.state !== 'running')
+      state.mission = message.mission
+    state.status = message
+  },
+  robot({ pose, time }) {
+    state.pose = pose
+    robotTime = time
+  },
+  path({ points }) { state.path = points },
+  notice({ message }) { toast(message) },
+}
+
+function showSaved() {
+  if (!saved)
+    return
+  if (state.site?.site !== saved.site) {
+    state.point = ''
+    state.adding = false
+  }
+  state.site = structuredClone(saved)
+  if (!openMission())
+    state.mission = state.site.missions[0]?.name ?? ''
+  if (!selectedPoint())
+    state.point = ''
+}
+
+export const link = new Link(
+  message => { receive[message.type]?.(message); update() },
+  () => {
+    if (link.state === 'online' && wanted)
+      openSite(wanted)
+    if (link.state !== 'online')
+      state.adding = false
+    update()
+  })
+
+// Ekranda hesaplananlar
+
+export const openMission = () => state.site?.missions.find(m => m.name === state.mission)
+export const selectedPoint = () => state.site?.points.find(p => p.name === state.point)
+export const online = () => link.state === 'online'
+export const running = () => state.status?.state === 'running'
+// Robot, ekranda açık olan depoda mı
+export const here = () => !!state.site && state.status?.site === state.site.site
+export const canStart = () => online() && state.status?.connected && here() && !running()
+// Çalışan görevin adımları değişirse gösterilen adım kayar
+export const locked = () => running() && here() && state.status.mission === state.mission
+export const problem = mission =>
+  mission.issue || (mission.steps.find(step => step.blocking)?.issue ?? '')
+
+// Komutlar
+
+async function attempt(promise) {
+  try {
+    return await promise
+  } catch (error) {
+    toast(error.message)
+  }
+}
+
+export async function openSite(name) {
+  const before = wanted
+  wanted = name
+  try {
+    await link.send('open_site', { site: name })
+  } catch (error) {
+    if (!error.refused)
+      return              // kopmuş; yeniden bağlanınca açılır
+    toast(error.message)
+    wanted = before === name ? '' : before
+    if (!wanted && state.robotSite && state.robotSite !== name)
+      openSite(state.robotSite)
+    update()
+  }
+}
+
+export async function createSite(form) {
+  const name = await link.upload(form)
+  await openSite(name)
+}
+
+// Düzenlemeyi robota yazar. now: yanıtı beklemeden ekranda yapılacak değişiklik,
+// done: robotun verdiği adla yapılacaklar. Bekleyen düzenleme varken robottan gelen ara
+// haller gösterilmez; yoksa hızlı yapılan ikinci düzenleme birincinin eskisine dayanırdı.
+async function edit(op, fields, { now, done } = {}) {
+  pending++
+  now?.()
+  update()
+  const result = await attempt(link.send(op, fields))
+  if (result)
+    done?.(result)
+  if (!--pending)
+    showSaved()
+  update()
+}
+
+const showMission = name => { state.mission = name }
+const showPoint = name => { state.point = name }
+
+export const createMission = () => edit('create_mission', {}, { done: showMission })
+export const copyMission = name => edit('copy_mission', { name }, { done: showMission })
+export const deleteMission = name => edit('delete_mission', { name })
+export const renameMission = (name, new_name) =>
+  edit('rename_mission', { name, new_name }, { done: showMission })
+
+// Açık görevi değiştirip bütününü yazar
+export function changeMission(change) {
+  const mission = openMission()
+  change(mission)
+  const steps = mission.steps.map(({ action, point, seconds }) =>
+    action === 'wait' ? { action, seconds } : { action, point })
+  edit('save_mission', { name: mission.name, loop: mission.loop, steps })
+}
+
+export const addPoint = ({ x, y, yaw }) => edit('add_point', { x, y, yaw }, { done: showPoint })
+export const deletePoint = name => edit('delete_point', { name })
+export const renamePoint = (name, new_name) =>
+  edit('rename_point', { name, new_name }, { done: showPoint })
+export const setPoint = ({ name, x, y, yaw }) => edit('set_point', { name, x, y, yaw }, {
+  now: () => Object.assign(state.site.points.find(p => p.name === name) ?? {}, { x, y, yaw }),
+})
+
+export function start(mission) {
+  state.mission = mission
+  return attempt(link.send('start', { mission, time: robotTime }))
+}
+export const resume = () => attempt(link.send('resume', { time: robotTime }))
+export const stop = () => attempt(link.send('stop'))

@@ -18,12 +18,6 @@ rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
 ```
 
-Arayüz PySide6 kullanır. `rosdep` onu kuramazsa:
-
-```bash
-pip install --user --break-system-packages PySide6
-```
-
 Her yeni terminalde:
 
 ```bash
@@ -48,7 +42,13 @@ Pistler: `oval` (kolay, varsayılan), `curvy` (sağlı sollu viraj), `eight` (ke
 ros2 launch kasva_bringup warehouse.launch.py
 ```
 
-Gazebo'nun yanında görev arayüzü açılır:
+Görev arayüzü bir web sayfasıdır. Depo açılınca `gateway` düğümü adresini çıktıya yazar:
+
+```
+Arayüz: http://192.168.1.20:8080  PIN: 123456
+```
+
+Adresi tarayıcıda açıp PIN'i girin (aynı bilgisayarda `http://localhost:8080` de olur):
 
 1. **Nokta ekle**'ye basın, haritada yere basıp robotun gireceği yöne sürükleyin.
    Noktalar sonradan sürüklenebilir, döndürülebilir, adları değiştirilebilir.
@@ -58,19 +58,51 @@ Gazebo'nun yanında görev arayüzü açılır:
    adımdan sürdürülebilir.
 
 Her değişiklik hemen kaydedilir. Görevi arayüz değil `mission_runner` düğümü yürütür;
-pencere kapansa da görev sürer. Pencereyi yeniden açmak için:
-
-```bash
-ros2 launch kasva_bringup gui.launch.py
-```
+sayfa kapansa da görev sürer.
 
 Arayüzsüz kullanım:
 
 ```bash
-ros2 launch kasva_bringup warehouse.launch.py gui:=false mission:="Git gel"
+ros2 launch kasva_bringup warehouse.launch.py mission:="Git gel"
 ros2 service call /mission/start kasva_interfaces/srv/StartMission "{mission: Git gel}"
 ros2 service call /mission/stop std_srvs/srv/Trigger
 ```
+
+#### Telefon, tablet ya da başka bilgisayardan kullanma
+
+Aynı ağdaki cihazın tarayıcısında çıktıdaki adresi açıp PIN'i girin. Cihaza bir şey kurmak
+gerekmez, internet de gerekmez. Görevler yukarıdaki gibi hazırlanıp oynatılır. Dokunmatik ekranda
+noktayı taşımak için önce üstüne dokunup seçin. **Yeni depo** için `map_saver`'ın yazdığı
+`.yaml` ve görüntü dosyasını birlikte seçin.
+
+PIN ilk açılışta üretilir ve `~/.ros/kasva_gateway_pin` dosyasında saklanır. Kendiniz seçmek
+için `pin:=` (telefonda sayı klavyesi açılır, rakam kullanın), portu değiştirmek için `port:=`,
+düğümü hiç açmamak için `gateway:=false` verin. Bağlantı şifreli değildir; yalnızca
+güvendiğiniz, parolalı bir ağda kullanın.
+
+Sayfa açılmıyorsa robotun güvenlik duvarını denetleyin (`sudo ufw allow 8080/tcp`). Başka bir
+istemci yazmak için iletiler [PROTOCOL.md](src/kasva_gateway/PROTOCOL.md) içinde anlatılır.
+
+Bağlantı koparsa görev sürer. Ağdan gelen durdurma komutu acil stop yerine geçmez.
+
+#### Loglar
+
+Terminalde yalnızca `mission_runner` ve `gateway` logları ile bütün programların hataları
+görünür. Başka logları görmek için adlarını virgülle verin:
+
+```bash
+ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,gateway,amcl
+ros2 launch kasva_bringup warehouse.launch.py logs:=all    # hepsi
+```
+
+Adlar: `gazebo`, `parameter_bridge`, `robot_state_publisher`, `create`, `map_server`, `amcl`,
+`planner_server`, `controller_server`, `behavior_server`, `bt_navigator`, `lifecycle_manager`,
+`mission_runner`, `gateway`, `rviz2`.
+
+Depo çalışırken düğümlerin loglarını süzmek için ikinci terminalde `ros2 run rqt_console
+rqt_console` açın. Gazebo'nun kendi çıktısı orada görünmez.
+
+#### Raf
 
 Rafı tutan özel bir Gazebo eklentisi yoktur; raf asansörün üstünde kendi ağırlığı ve
 sürtünmeyle durur.
@@ -159,7 +191,7 @@ ros2 launch kasva_description display.launch.py
 | `kasva_description` | Robotun URDF modeli, sensörleri ve Gazebo eklentileri |
 | `kasva_gazebo` | Dünyalar, pistler, ROS-Gazebo köprü ayarı |
 | `kasva_control` | `line_follower`, `obstacle_avoider` ve `mission_runner` düğümleri |
-| `kasva_gui` | Görev arayüzü (PySide6, QML) |
+| `kasva_gateway` | Görev arayüzü (web) ve onu ağa sunan `gateway` düğümü |
 | `kasva_interfaces` | Görev mesajı ve servisi |
 | `kasva_bringup` | Launch dosyaları, düğüm ayarları, RViz düzeni |
 
@@ -215,8 +247,25 @@ yeniden derleyin.
 ## Testler
 
 ```bash
-colcon test --packages-select kasva_control kasva_gui
+colcon test --packages-select kasva_control kasva_gateway
 colcon test-result --verbose
+```
+
+Web arayüzünün tarayıcı testleri Playwright ister, kurulu değilse atlanır. Playwright'ı
+sistem Python'u yerine proje kökünde bir venv'e kurun; `--system-site-packages` ROS
+paketlerinin görünmesi, `COLCON_IGNORE` da `colcon`'un klasöre girmemesi içindir:
+
+```bash
+python3 -m venv --system-site-packages .venv
+touch .venv/COLCON_IGNORE
+.venv/bin/pip install playwright
+.venv/bin/python -m playwright install chromium
+```
+
+Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirmek gerekmez):
+
+```bash
+.venv/bin/python -m pytest src/kasva_gateway/test/test_web.py
 ```
 
 ## Bilinen sınırlar

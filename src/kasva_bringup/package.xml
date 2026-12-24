@@ -12,6 +12,7 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>kasva_control</exec_depend>
   <exec_depend>kasva_description</exec_depend>
+  <exec_depend>kasva_gateway</exec_depend>
   <exec_depend>kasva_gazebo</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

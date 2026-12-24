@@ -1,0 +1,330 @@
+// Harita, noktalar, robot ve rota. Metre ile ekran arasındaki çeviri sx/sy ve wx/wy'dedir.
+
+import { h, s } from './dom.js'
+import {
+  addPoint, deletePoint, here, online, openMission, renamePoint, selectedPoint, setPoint, state,
+  toast, update,
+} from './store.js'
+import { button, decimal, field, parse } from './widgets.js'
+
+// Gerçek ölçüler (m), haritada ölçekli çizilir
+const RACK = { length: 0.60, width: 0.84 }
+const ROBOT = { length: 0.74, width: 0.55 }
+const APPROACH = 1.5
+
+const view = { zoom: 60, x: 0, y: 0, width: 0, height: 0, fitted: true, map: null }
+const sx = x => view.x + x * view.zoom
+const sy = y => view.y - y * view.zoom
+const wx = x => (x - view.x) / view.zoom
+const wy = y => (view.y - y) / view.zoom
+const degrees = yaw => -yaw * 180 / Math.PI
+
+export function fit() {
+  const { map } = state
+  if (!map || !view.width || !view.height)
+    return
+  const w = map.width * map.resolution, h = map.height * map.resolution
+  view.zoom = Math.max(1, Math.min((view.width - 32) / w, (view.height - 120) / h))
+  view.x = view.width / 2 - (map.x + w / 2) * view.zoom
+  view.y = view.height / 2 + (map.y + h / 2) * view.zoom
+  view.fitted = true
+  update()
+}
+
+// Yeni seçilen nokta kartın altında kaldıysa haritayı kaydırır
+let revealed = ''
+export function revealPoint() {
+  if (gesture || state.point === revealed)
+    return
+  const card = document.querySelector('.card'), point = selectedPoint()
+  if (state.point && !(card && point && view.width))
+    return      // dar ekranda harita sekmesi kapalı ya da kart daha çizilmedi
+  revealed = state.point
+  if (!point || sx(point.x) > card.offsetLeft + card.offsetWidth + 40)
+    return
+  const hidden = sy(point.y) + 70 - card.offsetTop
+  if (hidden > 0) {
+    view.y -= hidden
+    view.fitted = false
+    update()
+  }
+}
+
+function zoomAt(x, y, factor) {
+  const mx = wx(x), my = wy(y)
+  view.zoom = Math.max(4, Math.min(400, view.zoom * factor))
+  view.x = x - mx * view.zoom
+  view.y = y + my * view.zoom
+  view.fitted = false
+  update()
+}
+const zoomCenter = factor => zoomAt(view.width / 2, view.height / 2, factor)
+
+// Kullanıcı kaydırana kadar harita pencereyle birlikte sığdırılır
+const resized = new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect
+  if (!width || !height)
+    return      // dar ekranda öteki sekme açık
+  Object.assign(view, { width, height })
+  if (view.fitted)
+    fit()
+})
+let observed = null
+export function observeSize() {
+  const element = document.querySelector('.map')
+  if (element === observed)
+    return
+  resized.disconnect()
+  observed = element
+  if (element)
+    resized.observe(element)
+}
+
+// Parmak ve fare
+
+const pointers = new Map()
+let gesture = null      // { kind: 'pan' | 'point' | 'turn' | 'add' | 'pinch', ... }
+
+function place(event) {
+  const box = event.currentTarget.getBoundingClientRect()
+  return { x: event.clientX - box.left, y: event.clientY - box.top }
+}
+
+function onpointerdown(event) {
+  if (event.button !== 0)
+    return
+  document.activeElement?.blur()
+  event.currentTarget.setPointerCapture(event.pointerId)
+  const at = place(event)
+  pointers.set(event.pointerId, at)
+  if (pointers.size > 1) {
+    gesture = { kind: 'pinch' }     // başlamış sürükleme bırakılır
+    update()
+    return
+  }
+  const target = event.target.closest('[data-grab]')
+  const point = target && state.site.points.find(p => p.name === target.dataset.point)
+  const slack = event.pointerType === 'mouse' ? 5 : 10
+  gesture = { kind: 'pan', start: at, last: at, moved: false, slack }
+  if (state.adding) {
+    Object.assign(gesture, { kind: 'add', point: { x: wx(at.x), y: wy(at.y), yaw: 0 } })
+  } else if (point && target.dataset.grab === 'turn') {
+    Object.assign(gesture, { kind: 'turn', point: { ...point } })
+  } else if (point) {
+    gesture.tapped = point.name
+    // Dokunmatikte haritayı kaydıran parmak noktayı taşımasın: önce seçmek gerekir
+    if (online() && (event.pointerType === 'mouse' || state.point === point.name)) {
+      state.point = point.name
+      Object.assign(gesture, { kind: 'point', point: { ...point } })
+    }
+  }
+  update()
+}
+
+function onpointermove(event) {
+  if (!pointers.has(event.pointerId))
+    return
+  const at = place(event)
+  if (gesture?.kind === 'pinch') {
+    const [a, b] = [...pointers.values()]
+    pointers.set(event.pointerId, at)
+    const [c, d] = [...pointers.values()]
+    if (d) {
+      const middle = { x: (c.x + d.x) / 2, y: (c.y + d.y) / 2 }
+      view.x += middle.x - (a.x + b.x) / 2
+      view.y += middle.y - (a.y + b.y) / 2
+      zoomAt(middle.x, middle.y,
+             Math.hypot(c.x - d.x, c.y - d.y) / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)))
+    }
+    return
+  }
+  pointers.set(event.pointerId, at)
+  if (!gesture)
+    return
+  const { kind, point, start, last } = gesture
+  // Dokunurken eli titreyenin noktası kaymasın
+  if (!gesture.moved && Math.hypot(at.x - start.x, at.y - start.y) < gesture.slack)
+    return
+  gesture.moved = true
+  if (kind === 'pan') {
+    view.x += at.x - last.x
+    view.y += at.y - last.y
+    view.fitted = false
+  } else if (kind === 'point') {
+    point.x += (at.x - last.x) / view.zoom
+    point.y -= (at.y - last.y) / view.zoom
+  } else {
+    point.yaw = Math.atan2(sy(point.y) - at.y, at.x - sx(point.x))
+  }
+  gesture.last = at
+  update()
+}
+
+function onpointerup(event) {
+  if (!pointers.delete(event.pointerId))
+    return
+  const done = gesture
+  if (done?.kind === 'pinch' && pointers.size)
+    return      // kalan parmak haritayı sıçratmasın
+  gesture = null
+  if (done && event.type === 'pointerup') {
+    if (done.kind === 'add') {
+      state.adding = false
+      addPoint(done.point)
+    } else if (done.moved && (done.kind === 'point' || done.kind === 'turn')) {
+      setPoint(done.point)
+    } else if (!done.moved && done.kind === 'pan') {
+      state.point = done.tapped ?? ''
+    }
+  }
+  update()
+}
+
+function onwheel(event) {
+  event.preventDefault()
+  const { x, y } = place(event)
+  zoomAt(x, y, 1.0015 ** (-event.deltaY * (event.deltaMode ? 33 : 1)))
+}
+
+export function cancel() {
+  state.adding = false
+  state.point = ''
+  gesture = null
+  update()
+}
+
+// Çizim
+
+function pointShape(point, active) {
+  const { zoom } = view
+  const length = Math.max(18, RACK.length * zoom), width = Math.max(24, RACK.width * zoom)
+  const tip = length * 0.14, wing = length * 0.24
+  return s('g', { transform: `rotate(${degrees(point.yaw)})`, class: active ? 'shape active' : 'shape' },
+    active && s('line', { class: 'approach', x1: -APPROACH * zoom, x2: -length / 2 }),
+    s('rect', { x: -length / 2, y: -width / 2, width: length, height: width, rx: 3 }),
+    s('polyline', { points: `${-tip},${-wing} ${tip},0 ${-tip},${wing}` }))
+}
+
+function drawPoint(saved) {
+  const dragged = gesture?.point?.name === saved.name
+  const point = dragged ? gesture.point : saved
+  const active = state.point === point.name
+  const size = Math.max(44, RACK.length * view.zoom)
+  const reach = Math.max(56, 0.75 * view.zoom)
+  const steps = (openMission()?.steps ?? [])
+    .flatMap((step, i) => step.point === point.name && step.action !== 'wait' ? [i + 1] : [])
+  return s('g', {
+    key: point.name, class: active ? 'point active' : 'point',
+    transform: `translate(${sx(point.x)} ${sy(point.y)})`,
+    role: 'button', tabindex: 0, 'aria-label': `Nokta: ${point.name}`, 'aria-pressed': String(active),
+    'data-grab': 'point', 'data-point': point.name,
+    onkeydown: event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        state.point = point.name
+        update()
+      }
+    },
+  },
+    pointShape(point, active),
+    s('rect', { class: 'touch', x: -size / 2, y: -size / 2, width: size, height: size }),
+    s('text', { y: Math.max(RACK.width * view.zoom / 2, 14) + 18 }, point.name,
+      steps.length > 0 && s('tspan', { dx: 6 }, steps.join(' · '))),
+    active && online() && s('g', {
+      class: 'turn', 'data-grab': 'turn', 'data-point': point.name,
+      transform: `translate(${Math.cos(point.yaw) * reach} ${-Math.sin(point.yaw) * reach})`,
+    }, s('circle', { class: 'touch', r: 22 }), s('circle', { r: 8 })))
+}
+
+function drawRobot() {
+  if (!state.pose || !here())
+    return null
+  const { zoom } = view
+  const length = Math.max(16, ROBOT.length * zoom), width = Math.max(12, ROBOT.width * zoom)
+  const { x, y, yaw } = state.pose
+  return s('g', {
+    class: online() ? 'robot' : 'robot stale',
+    transform: `translate(${sx(x)} ${sy(y)}) rotate(${degrees(yaw)})`,
+  },
+    state.status.loaded && s('rect', {
+      class: 'load', x: -RACK.length * zoom / 2, y: -RACK.width * zoom / 2,
+      width: RACK.length * zoom, height: RACK.width * zoom,
+    }),
+    s('rect', { class: 'body', x: -length / 2, y: -width / 2, width: length, height: width, rx: length * 0.14 }),
+    s('rect', { class: 'front', x: length * 0.29, y: -width * 0.3, width: length * 0.09, height: width * 0.6, rx: 1 }))
+}
+
+function pointCard() {
+  const point = selectedPoint()
+  if (!point || gesture?.kind === 'point' || gesture?.kind === 'turn')
+    return null
+  const angle = Math.round(point.yaw * 180 / Math.PI)
+  const coordinate = (label, key, text, unit = 1) =>
+    field(label, text, typed => {
+      const value = parse(typed) * unit
+      if (Number.isFinite(value))
+        setPoint({ ...point, [key]: value })
+      else
+        toast('Sayı yazın')
+    }, { disabled: !online() })
+  // key: yazılan ad, seçim değişse de doğru noktaya gider
+  return h('section', { key: point.name, class: 'card', 'aria-label': 'Seçili nokta' },
+    h('div', { class: 'row' },
+      field('Noktanın adı', point.name, name => renamePoint(point.name, name),
+            { class: 'grow', maxlength: 60, disabled: !online() }),
+      button('Sil', () => deletePoint(point.name), { disabled: !online() }),
+      button('✕', () => { state.point = ''; update() }, { kind: 'flat', 'aria-label': 'Kapat' })),
+    h('div', { class: 'row numbers' },
+      h('span', null, 'x'), coordinate('x, metre', 'x', decimal(point.x.toFixed(2))),
+      h('span', null, 'y'), coordinate('y, metre', 'y', decimal(point.y.toFixed(2))),
+      h('span', null, 'yön'), coordinate('yön, derece', 'yaw', String(angle), Math.PI / 180),
+      h('span', null, '°')),
+    h('p', { class: 'hint' },
+      'Ok, robotun rafın altına giriş yönüdür. Kesik çizgi boyunca yol boş olmalı.'))
+}
+
+export function mapView() {
+  const { map } = state
+  if (map && map !== view.map) {
+    const same = view.map && ['site', 'width', 'height', 'resolution', 'x', 'y']
+      .every(key => view.map[key] === map[key])
+    view.map = map
+    if (!same)
+      fit()     // yeniden bağlanınca kullanıcının bakışı bozulmasın
+  }
+  const metre = map ? map.resolution * view.zoom : 0
+  return h('main', { class: 'map' },
+    s('svg', {
+      class: state.adding ? 'adding' : gesture?.kind === 'pan' && gesture.moved ? 'panning' : '',
+      role: 'group', 'aria-label': 'Harita',
+      onpointerdown, onpointermove, onpointerup, onpointercancel: onpointerup, onwheel,
+    },
+      map && s('image', {
+        key: map.site, href: `data:image/png;base64,${map.png}`, preserveAspectRatio: 'none',
+        x: sx(map.x), y: sy(map.y + map.height * map.resolution),
+        width: map.width * metre, height: map.height * metre,
+      }),
+      here() && state.path.length > 1 && s('polyline', {
+        key: 'path', class: 'path', points: state.path.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' '),
+      }),
+      state.site?.points.map(drawPoint),
+      gesture?.kind === 'add' && s('g', {
+        key: 'new', class: 'point active',
+        transform: `translate(${sx(gesture.point.x)} ${sy(gesture.point.y)})`,
+      }, pointShape(gesture.point, true)),
+      drawRobot()),
+    h('div', { class: 'tools' },
+      button(state.adding ? 'Vazgeç' : 'Nokta ekle',
+             () => { state.adding = !state.adding; state.point = ''; update() },
+             { disabled: !online() || !state.site, 'aria-pressed': String(state.adding) }),
+      button('Robotun yerini ekle', () => addPoint(state.pose), {
+        disabled: !online() || !state.pose || !here(),
+        title: 'Robotun şu an durduğu yeri ve yönü nokta yapar',
+      }),
+      h('div', { class: 'grow' }),
+      button('−', () => zoomCenter(0.8), { kind: 'zoom', 'aria-label': 'Uzaklaştır' }),
+      button('+', () => zoomCenter(1.25), { kind: 'zoom', 'aria-label': 'Yakınlaştır' }),
+      button('Sığdır', fit)),
+    state.adding && h('p', { class: 'tip' }, 'Yere basın, robotun gireceği yöne sürükleyip bırakın'),
+    pointCard())
+}

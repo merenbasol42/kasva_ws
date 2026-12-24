@@ -1,0 +1,219 @@
+"""Gerçek bir bağlantı ve sahte bir görev yürütücüyle bütün yolu dener."""
+
+import asyncio
+import json
+
+from harness import PIN, scenario
+from kasva_control.missions import list_sites, Site
+from kasva_gateway import server
+from kasva_interfaces.msg import MissionStatus
+import pytest
+from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
+from tornado.websocket import websocket_connect
+
+
+def test_everything_arrives_after_login(sites):
+    async def test(robot):
+        device = await robot.device()
+        assert device.latest['sites'] == {
+            'type': 'sites', 'sites': ['depo'], 'robot_site': 'depo'}
+        assert device.latest['map']['width'] == 200
+        assert [p['name'] for p in device.latest['site']['points']] == ['A', 'B']
+        assert device.latest['site']['missions'][0]['name'] == 'Taşı'
+        assert device.latest['robot']['pose'] is None
+        assert device.latest['status']['site'] == 'depo'
+    scenario(sites, test)
+
+
+def test_nothing_is_told_or_done_without_the_pin(sites):
+    async def test(robot):
+        device = await robot.device(login=False)
+        assert (await device.ask('start', mission='Taşı', time=0))['ok'] is False
+        assert (await device.ask('login'))['ok'] is False
+        for _ in range(server.MAX_FAILURES):
+            assert (await device.ask('login', pin='999999'))['message'] == 'PIN yanlış'
+        # Yeniden bağlanmak denemeleri sıfırlamaz, doğru PIN de beklemek zorundadır
+        other = await robot.device(login=False)
+        assert 'Bir dakika' in (await other.ask('login', pin=PIN))['message']
+        assert set(device.latest) == set(other.latest) == {'reply'}
+        assert robot.runner.calls == []
+    scenario(sites, test)
+
+
+def test_edit_reaches_every_device_and_the_disk(sites):
+    async def test(robot):
+        first, second = await robot.device(), await robot.device()
+        reply = await first.ask('add_point', x=2, y=1, yaw=0)
+        assert reply['result'] == 'Nokta 1'
+        # Düzenleyen cihaz yanıtı aldığında yeni hali de almıştır
+        assert first.latest['site']['points'][-1]['name'] == 'Nokta 1'
+        await second.until(lambda latest: len(latest['site']['points']) == 3)
+        assert 'Nokta 1' in Site(sites, 'depo').points
+    scenario(sites, test)
+
+
+def test_pose_path_and_status_are_followed(sites):
+    async def test(robot):
+        device = await robot.device()
+        robot.runner.move(1.5)
+        await device.until(lambda latest: latest['robot']['pose'])
+        assert device.latest['robot']['pose'] == {'x': 1.5, 'y': 0.0, 'yaw': 0.0}
+
+        robot.runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0, round=1)
+        await device.until(lambda latest: latest['status']['state'] == 'running')
+        robot.runner.plan((0.0, 0.0), (1.0, 0.0), (2.0, 0.0))
+        await device.until(lambda latest: latest['path']['points'])
+        assert device.latest['path']['points'] == [[0.0, 0.0], [2.0, 0.0]]
+
+        # Yükle durunca rota silinir, "Yük al" ile başlayan görev artık başlatılamaz
+        robot.runner.report(state=MissionStatus.STOPPED, loaded=True, mission='Taşı')
+        await device.until(lambda latest: not latest['path']['points'])
+        await device.until(lambda latest: not latest['site']['missions'][0]['ready'])
+    scenario(sites, test)
+
+
+def test_missions_are_played(sites):
+    async def test(robot):
+        device = await robot.device()
+        assert (await device.play('start', mission='Taşı'))['ok']
+        assert (await device.ask('stop'))['ok']
+        assert (await device.play('resume'))['message'] == 'Yarıda kalan görev yok'
+        robot.runner.report(state=MissionStatus.STOPPED, mission='Taşı', resume_step=1)
+        await device.until(lambda latest: latest['status']['resume_step'] == 1)
+        assert (await device.play('resume'))['ok']
+        robot.runner.accept = False
+        assert (await device.play('start', mission='Taşı'))['message'] == 'Önce durdurun'
+        assert (await device.play('start', mission='Taşı', step=-1))['ok'] is False
+        assert robot.runner.calls == [
+            ('start', 'depo', 'Taşı', 0), ('stop',), ('start', 'depo', 'Taşı', 1),
+            ('start', 'depo', 'Taşı', 0)]
+    scenario(sites, test)
+
+
+def test_stop_is_never_overtaken_by_an_earlier_start(sites):
+    async def test(robot):
+        device = await robot.device()
+        for _ in range(10):     # WiFi takılınca ikisi birlikte gelebilir
+            device.write('start', mission='Taşı', time=device.latest['robot']['time'])
+            assert (await device.ask('stop'))['ok']
+        assert [call[0] for call in robot.runner.calls] == ['start', 'stop'] * 10
+    scenario(sites, test)
+
+
+def test_silent_robot_is_reported(sites, monkeypatch):
+    async def test(robot):
+        device = await robot.device()
+        monkeypatch.setattr('kasva_gateway.ros_link.REPLY_TIMEOUT', 0.2)
+        robot.link.executor_.remove_node(robot.runner)
+        assert (await device.ask('stop'))['message'] == 'Robot yanıt vermedi'
+        robot.runner.destroy_node()
+        await device.until(lambda latest: not latest['status']['connected'])
+        assert (await device.ask('stop'))['message'] == 'Görev yürütücü çalışmıyor'
+    scenario(sites, test)
+
+
+def test_late_command_does_not_move_the_robot(sites, monkeypatch):
+    async def test(robot):
+        device = await robot.device()
+        monkeypatch.setattr(server, 'MAX_AGE', 0.3)
+        seen = device.latest['robot']['time']
+        await asyncio.sleep(0.4)
+        for op, fields in (('start', {'mission': 'Taşı'}), ('resume', {})):
+            assert 'geç ulaştı' in (await device.ask(op, time=seen, **fields))['message']
+            assert (await device.ask(op, **fields))['ok'] is False
+        assert robot.runner.calls == []
+        assert (await device.ask('stop'))['ok']     # durdurmak için geç değildir
+    scenario(sites, test)
+
+
+async def upload(robot, name, files, pin=PIN):
+    """Tarayıcının göndereceği form."""
+    parts = [('name', '', name.encode()), *files]
+    body = b''.join(
+        f'--sinir\r\nContent-Disposition: form-data; name="{key}"'.encode()
+        + (f'; filename="{file}"'.encode() if file else b'') + b'\r\n\r\n' + data + b'\r\n'
+        for key, file, data in parts) + b'--sinir--\r\n'
+    response = await AsyncHTTPClient().fetch(
+        f'http://127.0.0.1:{robot.port}/sites', method='POST', body=body, raise_error=False,
+        headers={'X-Pin': pin, 'Content-Type': 'multipart/form-data; boundary=sinir'})
+    return response.code, json.loads(response.body)
+
+
+def test_new_site_is_uploaded(sites):
+    async def test(robot):
+        device = await robot.device()
+        source = sites / 'depo'
+        # Haritanın yazıldığı bilgisayardaki yol robotta yoktur
+        info = ('map', 'oda.yaml', b'image: /home/biri/oda.pgm\nresolution: 0.05\n'
+                                   b'origin: [-1.0, -4.0, 0]\n')
+        image = ('image', 'oda.PGM', (source / 'harita.pgm').read_bytes())
+        for name, files, pin, code in (
+                ('Yeni', [info, image], '999', 403), ('Yeni', [info], PIN, 400),
+                ('Yeni', [info, ('image', 'oda.pgm', b'bozuk')], PIN, 400),
+                ('Yeni', [info, ('image', 'oda.txt', image[2])], PIN, 400),
+                ('Yeni', [('map', 'oda.yaml', b'{'), image], PIN, 400),
+                ('Yeni', [('map', 'oda.yaml', info[2].replace(b'0.05', b'0')), image], PIN, 400),
+                ('../Yeni', [info, image], PIN, 400), ('depo', [info, image], PIN, 400)):
+            answer = await upload(robot, name, files, pin)
+            assert answer[0] == code and answer[1]['message']
+        assert list_sites(sites) == ['depo']
+
+        assert await upload(robot, 'Yeni', [info, image]) == (200, {'result': 'Yeni'})
+        await device.until(lambda latest: latest['sites']['sites'] == ['Yeni', 'depo'])
+        assert (await device.ask('open_site', site='Yeni'))['ok']
+        assert device.latest['map']['width'] == 200
+    scenario(sites, test)
+
+
+def test_pages_are_served_but_nothing_else(sites):
+    async def test(robot):
+        async def get(path):
+            return await AsyncHTTPClient().fetch(
+                f'http://127.0.0.1:{robot.port}{path}', raise_error=False)
+        page = await get('/')
+        assert page.code == 200 and b'app.js' in page.body
+        assert page.headers['Cache-Control'] == 'no-cache'
+        for path in ('/../setup.py', '/%2e%2e/setup.py', '/%2e%2e/package.xml', '/yok'):
+            assert (await get(path)).code in (403, 404)
+    scenario(sites, test)
+
+
+def test_garbage_does_not_break_the_connection(sites):
+    async def test(robot):
+        device = await robot.device()
+        del device.latest['reply']      # girişin yanıtı
+        for garbage in ('{', '[]', '[' * 100000, b'\xff\x00', '{"op": ["x"]}', '{"op": "sil"}'):
+            device.connection.write_message(garbage, binary=isinstance(garbage, bytes))
+            await device.until(lambda latest: 'reply' in latest)
+            assert device.latest.pop('reply')['ok'] is False
+        assert (await device.ask('open_site', site='../depo'))['ok'] is False
+        assert (await device.ask('open_site', site='depo'))['ok'] is True
+    scenario(sites, test)
+
+
+def test_old_poses_do_not_pile_up_on_a_slow_link():
+    class SlowClient(server.Client):
+        def __init__(self):     # bağlantısız
+            self.initialize(gateway=None)
+
+    async def run():
+        client = SlowClient()
+        for x in range(100):
+            client.send('robot', x)
+            client.reply(x)
+        assert client.outbox['robot'] == 99
+        assert len(client.outbox) == 101    # yanıtların hepsi durur
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('origin, code', [('http://baska.site', 403), (None, 101)])
+def test_other_web_pages_cannot_connect(sites, origin, code):
+    async def test(robot):
+        request = HTTPRequest(f'ws://127.0.0.1:{robot.port}/ws',
+                              headers={'Origin': origin} if origin else {})
+        try:
+            await websocket_connect(request)
+            assert code == 101
+        except HTTPClientError as error:
+            assert error.code == code
+    scenario(sites, test)
