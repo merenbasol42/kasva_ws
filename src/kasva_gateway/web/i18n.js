@@ -100,6 +100,8 @@ const EN = {
   'Sığdır': 'Fit',
   'Yere basın, robotun gireceği yöne sürükleyip bırakın':
     'Press on the floor, drag in the direction the robot will enter, then release',
+  'Sürükleyip bırakınca nokta konur, başlangıca dönerseniz konmaz':
+    'Drag and release to place a point, or return to the start to cancel',
   'Seçili nokta': 'Selected point',
   'Noktanın adı': 'Point name',
   'Kapat': 'Close',

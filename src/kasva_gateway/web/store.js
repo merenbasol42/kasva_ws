@@ -19,6 +19,7 @@ export const state = {
   mission: '',        // açık görev
   point: '',          // seçili nokta
   adding: false,      // haritaya nokta eklenmek üzere
+  fresh: '',          // yeni konan nokta; haritaya basılana kadar yön tutamacı vurgulanır
   tab: 'map',         // dar ekranda görünen bölüm
   dialog: '',
   toast: '',
@@ -222,7 +223,7 @@ export function changeMission(change) {
 }
 
 export const addPoint = ({ x, y, yaw }) => edit('add_point', { x, y, yaw, name: t('Nokta') }, {
-  done: showPoint,
+  done: name => { showPoint(name); state.fresh = name },
 })
 export const deletePoint = name => edit('delete_point', { name })
 export const renamePoint = (name, new_name) =>

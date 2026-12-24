@@ -14,6 +14,9 @@ const RACK = { length: 0.60, width: 0.84 }
 const ROBOT = { length: 0.74, width: 0.55 }
 const APPROACH = 1.5
 
+const HOLD = 500         // ms, bu kadar kıpırdamadan basılınca ölçüm başlar
+const MEASURE_STEP = 0.05   // m, ölçülen mesafe bunun katlarına yuvarlanır
+
 const MINI_ZOOM = 20     // piksel/m, küçük haritada bundan uzaklaşılmaz
 
 const newView = () => ({ zoom: 60, x: 0, y: 0, width: 0, height: 0, fitted: true, map: null })
@@ -91,16 +94,39 @@ export function observeSize() {
 // Parmak ve fare
 
 const pointers = new Map()
-let gesture = null      // { kind: 'pan' | 'point' | 'turn' | 'add' | 'pinch', ... }
+let gesture = null      // { kind: 'pan' | 'point' | 'turn' | 'add' | 'measure' | 'pinch', ... }
 
 function place(event) {
   const box = event.currentTarget.getBoundingClientRect()
   return { x: event.clientX - box.left, y: event.clientY - box.top }
 }
 
+// Basılı tutulan yerden, orada nokta varsa onun merkezinden ölçmeye başlar
+function startMeasuring(held, from) {
+  if (gesture !== held || held.moved || !online())
+    return
+  const press = { x: wx(held.start.x), y: wy(held.start.y) }
+  Object.assign(held, { kind: 'measure', press, from: from ?? { ...press, yaw: 0 }, length: 0, point: null })
+  update()
+}
+
+// Başlangıca dönülünce point boş kalır, bırakılırsa nokta konmaz
+function measure(held, at) {
+  const { press, from } = held
+  const x = wx(at.x) - press.x, y = wy(at.y) - press.y
+  const distance = Math.hypot(x, y)
+  const near = distance * view.zoom < held.slack
+  held.moved ||= !near
+  held.length = near ? 0 : Math.round(distance / MEASURE_STEP) * MEASURE_STEP
+  held.point = held.length > 0 ? {
+    x: from.x + x * held.length / distance, y: from.y + y * held.length / distance, yaw: from.yaw,
+  } : null
+}
+
 function onpointerdown(event) {
   if (event.button !== 0)
     return
+  state.fresh = ''
   document.activeElement?.blur()
   event.currentTarget.setPointerCapture(event.pointerId)
   const at = place(event)
@@ -126,6 +152,8 @@ function onpointerdown(event) {
       Object.assign(gesture, { kind: 'point', point: { ...point } })
     }
   }
+  if (state.site && (gesture.kind === 'pan' || gesture.kind === 'point'))
+    setTimeout(startMeasuring, HOLD, gesture, point && { ...point })
   update()
 }
 
@@ -150,6 +178,11 @@ function onpointermove(event) {
   if (!gesture)
     return
   const { kind, point, start, last } = gesture
+  if (kind === 'measure') {
+    measure(gesture, at)
+    update()
+    return
+  }
   // Dokunurken eli titreyenin noktası kaymasın
   if (!gesture.moved && Math.hypot(at.x - start.x, at.y - start.y) < gesture.slack)
     return
@@ -179,14 +212,20 @@ function onpointerup(event) {
     if (done.kind === 'add') {
       state.adding = false
       addPoint(done.point)
+    } else if (done.kind === 'measure' && done.point) {
+      addPoint(done.point)
     } else if (done.moved && (done.kind === 'point' || done.kind === 'turn')) {
       setPoint(done.point)
-    } else if (!done.moved && done.kind === 'pan') {
+    } else if (!done.moved && (done.kind === 'pan' || done.kind === 'measure')) {
       state.point = done.tapped ?? ''
     }
   }
   update()
 }
+
+// Basılı tutmak tarayıcının menüsünü açmasın. Engellenmezse Chrome, uzun basmanın
+// ardından düğmelere yapılan ilk dokunuşu da yutuyor.
+const ontouchstart = event => event.preventDefault()
 
 function onwheel(event) {
   event.preventDefault()
@@ -239,9 +278,27 @@ function drawPoint(saved) {
     s('text', { y: Math.max(RACK.width * view.zoom / 2, 14) + 18 }, point.name,
       steps.length > 0 && s('tspan', { dx: 6 }, steps.join(' · '))),
     active && online() && s('g', {
-      class: 'turn', 'data-grab': 'turn', 'data-point': point.name,
+      class: state.fresh === point.name ? 'turn fresh' : 'turn', 'data-grab': 'turn', 'data-point': point.name,
       transform: `translate(${Math.cos(point.yaw) * reach} ${-Math.sin(point.yaw) * reach})`,
     }, s('circle', { class: 'touch', r: 22 }), s('circle', { r: 8 })))
+}
+
+function drawMeasure() {
+  if (gesture?.kind !== 'measure')
+    return null
+  const { from, length } = gesture
+  const end = gesture.point ?? from
+  const x = sx(end.x), y = sy(end.y)
+  // Etiket parmağın üstünde durur; araç çubuğunun altında kalacaksa aşağı iner
+  const gap = Math.max(48, RACK.width * view.zoom / 2 + 16)
+  // Çizginin açısı, noktanın yönü değil: +x 0°, saat yönünün tersi artı
+  const angle = Math.round(Math.atan2(end.y - from.y, end.x - from.x) * 180 / Math.PI)
+  return s('g', { key: 'measure', class: 'measure' },
+    s('line', { x1: sx(from.x), y1: sy(from.y), x2: x, y2: y }),
+    s('circle', { cx: sx(from.x), cy: sy(from.y), r: 5 }),
+    s('text', {
+      x: Math.max(80, Math.min(view.width - 80, x)), y: y - gap < 130 ? y + gap + 12 : y - gap,
+    }, `${decimal(length.toFixed(2))} m`, length > 0 && ` ∠ ${angle === -180 ? 180 : angle}°`))
 }
 
 function drawRobot() {
@@ -320,7 +377,7 @@ export const lidarButton = () => button(t('Lidar'), toggleLidar, {
 
 function pointCard() {
   const point = selectedPoint()
-  if (!point || gesture?.kind === 'point' || gesture?.kind === 'turn')
+  if (!point || ['point', 'turn', 'measure'].includes(gesture?.kind))
     return null
   const angle = Math.round(point.yaw * 180 / Math.PI)
   const coordinate = (label, key, text, unit = 1) =>
@@ -384,20 +441,22 @@ export function mapView() {
     if (!same)
       fit()     // yeniden bağlanınca kullanıcının bakışı bozulmasın
   }
+  const placed = (gesture?.kind === 'add' || gesture?.kind === 'measure') && gesture.point
+  const measuring = gesture?.kind === 'measure'
   return h('main', { class: 'map' },
     s('svg', {
-      class: state.adding ? 'adding' : gesture?.kind === 'pan' && gesture.moved ? 'panning' : '',
+      class: state.adding || measuring ? 'adding' : gesture?.kind === 'pan' && gesture.moved ? 'panning' : '',
       role: 'group', 'aria-label': t('Harita'),
-      onpointerdown, onpointermove, onpointerup, onpointercancel: onpointerup, onwheel,
+      onpointerdown, onpointermove, onpointerup, onpointercancel: onpointerup, onwheel, ontouchstart,
     },
       drawMap(map),
       drawPath(),
       state.site?.points.map(drawPoint),
-      gesture?.kind === 'add' && s('g', {
+      placed && s('g', {
         key: 'new', class: 'point active',
-        transform: `translate(${sx(gesture.point.x)} ${sy(gesture.point.y)})`,
-      }, pointShape(gesture.point, true)),
-      drawRobot(), drawScan()),
+        transform: `translate(${sx(placed.x)} ${sy(placed.y)})`,
+      }, pointShape(placed, true)),
+      drawRobot(), drawScan(), drawMeasure()),
     h('div', { class: 'tools' },
       button(state.adding ? t('Vazgeç') : t('Nokta ekle'),
              () => { state.adding = !state.adding; state.point = ''; update() },
@@ -416,5 +475,6 @@ export function mapView() {
         button('', () => zoomCenter(1.25), { kind: 'zoom', icon: 'add', 'aria-label': t('Yakınlaştır') }),
         button(t('Sığdır'), fit, { icon: 'fit_screen' }))),
     state.adding && h('p', { class: 'tip' }, t('Yere basın, robotun gireceği yöne sürükleyip bırakın')),
+    measuring && !placed && h('p', { class: 'tip' }, t('Sürükleyip bırakınca nokta konur, başlangıca dönerseniz konmaz')),
     pointCard())
 }

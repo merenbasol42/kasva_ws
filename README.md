@@ -52,6 +52,10 @@ Adresi tarayıcıda açıp PIN'i girin (aynı bilgisayarda `http://localhost:808
 
 1. **Nokta ekle**'ye basın, haritada yere basıp robotun gireceği yöne sürükleyin.
    Noktalar sonradan sürüklenebilir, döndürülebilir, adları değiştirilebilir.
+   Mesafe ölçerek koymak için **Nokta ekle**'ye basmadan haritada yarım saniye basılı tutun, sonra
+   sürükleyip bırakın. Bir noktanın üstünden başlarsanız mesafe onun merkezinden ölçülür ve yönü
+   yeni noktaya geçer. Mesafe 5 cm'lik adımlarla değişir. Yanındaki açı, başlangıçtan yeni noktaya
+   giden çizginindir: +x ekseni 0°, saat yönünün tersi artıdır. Başlangıca dönmek ya da Esc vazgeçirir.
 2. **Yeni görev**'e basıp adımları ekleyin: *Yük al*, *Yük bırak*, *Git*, *Bekle*.
    Yük al ve Yük bırak noktaya kendisi gider.
 3. **Başlat**'a basın. **Durdur** robotu olduğu yerde durdurur; görev sonra kaldığı

@@ -68,13 +68,22 @@ async def drag(page, start, end):
     await page.mouse.up()
 
 
-async def swipe(page, start, end):
-    """Tek parmakla sürükler."""
+async def hold(page, at):
+    """Fareyi ölçüm başlayana kadar basılı tutar."""
+    await page.mouse.move(*at)
+    await page.mouse.down()
+    await expect(page.locator('.measure text')).to_have_text('0,00 m')
+
+
+async def swipe(page, start, end, wait=0):
+    """Tek parmakla sürükler; wait verilirse önce o kadar saniye basılı tutar."""
     session = await page.context.new_cdp_session(page)
     for kind, at in (('touchStart', start), ('touchMove', [(a + b) / 2 for a, b in zip(start, end)]),
                      ('touchMove', end), ('touchEnd', None)):
         points = [{'x': at[0], 'y': at[1]}] if at else []
         await session.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+        if kind == 'touchStart':
+            await asyncio.sleep(wait)
     # Chrome kaydırmanın hemen ardından gelen dokunuşu tıklama saymaz
     await asyncio.sleep(0.4)
 
@@ -196,6 +205,70 @@ def test_points_are_edited_with_the_mouse(sites):
     scenario(sites, test)
 
 
+def test_point_is_placed_by_measuring(sites):
+    async def test(robot):
+        def points():
+            return Site(sites, 'depo').points
+
+        async with opened(robot) as page:
+            a, b = button(page, 'Nokta: A'), button(page, 'Nokta: B')
+            ax, ay = await middle(a.locator('.shape'))
+            bx, _ = await middle(b.locator('.shape'))
+            metre = (ax - bx) / 4       # A (4, 0), B (0, 0) noktasındadır
+            label, name = page.locator('.measure text'), page.get_by_label('Noktanın adı')
+
+            await a.click()             # yönü yeni noktaya geçecek
+            await page.get_by_label('yön, derece').fill('90')
+            await page.keyboard.press('Enter')
+            await saved(page)
+
+            # Merkezinden kaçık basılsa da A'dan ölçülür, 5 cm'nin katına yuvarlanır
+            await hold(page, (ax + 6, ay + 6))
+            await page.mouse.move(ax + 6 - 1.51 * metre, ay + 6, steps=5)
+            await expect(label).to_have_text('1,50 m ∠ 180°')
+            await expect(page.locator('.tip')).to_have_count(0)     # telefonda etiketi kapatırdı
+            await page.mouse.up()
+            await expect(name).to_have_value('Nokta 1')
+            await expect(label).to_have_count(0)
+            await expect(page.locator('.turn.fresh')).to_have_count(1)
+            new = points()['Nokta 1']
+            assert (new.x, new.y, new.yaw) == pytest.approx((2.5, 0.0, 1.571), abs=0.001)
+            assert points()['A'].x == 4.0
+
+            # Boş yerden: basılan yere nokta konmaz, yön 0 olur
+            await hold(page, (ax, ay - 1.5 * metre))
+            await page.mouse.move(ax - metre, ay - 2.5 * metre, steps=5)
+            await expect(label).to_have_text('1,40 m ∠ 135°')
+            await page.mouse.up()
+            await expect(name).to_have_value('Nokta 2')
+            new = points()['Nokta 2']
+            assert (new.x, new.y, new.yaw) == pytest.approx((3.0, 2.5, 0.0), abs=0.05)
+
+            async def nothing_is_placed():
+                await expect(label).to_have_count(0)
+                await saved(page)
+                assert len(points()) == 4
+
+            await hold(page, (ax, ay))
+            await page.mouse.move(ax - metre, ay, steps=5)
+            await expect(label).to_have_text('1,00 m ∠ 180°')
+            await page.mouse.move(ax, ay + metre, steps=5)      # A'nın yönü 90° iken de çizginin açısı
+            await expect(label).to_have_text('1,00 m ∠ -90°')
+            await page.mouse.move(ax + metre, ay, steps=5)
+            await expect(label).to_have_text('1,00 m ∠ 0°')
+            await page.mouse.move(ax, ay, steps=5)      # başlangıca dönmek vazgeçirir
+            await expect(label).to_have_text('0,00 m')
+            await page.mouse.up()
+            await nothing_is_placed()
+
+            await hold(page, (ax, ay))
+            await page.mouse.move(ax - metre, ay, steps=5)
+            await page.keyboard.press('Escape')
+            await page.mouse.up()
+            await nothing_is_placed()
+    scenario(sites, test)
+
+
 def test_typing_survives_news_from_the_robot(sites):
     async def test(robot):
         async with opened(robot) as page:
@@ -308,6 +381,17 @@ def test_phone_is_used_with_a_finger(sites):
             await swipe(page, at, (at[0], at[1] - 50))
             await saved(page)
             assert Site(sites, 'depo').points['A'].y > 0.5
+
+            # Basılı tutup sürüklemek noktayı taşımaz, ölçerek yenisini koyar
+            before = Site(sites, 'depo').points['A']
+            at = await middle(a.locator('.shape rect'))
+            await swipe(page, at, (at[0], at[1] - 60), wait=0.8)
+            await expect(page.get_by_label('Noktanın adı')).to_have_value('Nokta 1')
+            points = Site(sites, 'depo').points
+            assert points['A'] == before
+            assert points['Nokta 1'].x == pytest.approx(before.x, abs=0.01)
+            assert points['Nokta 1'].y > before.y + 0.5
+            await nothing_is_cut()
 
             await page.get_by_role('tab', name='Görevler').tap()
             await button(page, '+ Git').tap()
