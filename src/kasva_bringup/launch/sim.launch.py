@@ -55,6 +55,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'rviz', default_value='true', choices=['true', 'false'],
             description="RViz'i aç"),
+        DeclareLaunchArgument(
+            'rviz_config', default_value='sim.rviz',
+            description='rviz klasöründeki düzen dosyası'),
         # Çok ağ arayüzü olan makinelerde (Docker, VPN...) Gazebo'nun iç bağlantıları
         # ara sıra eksik kuruluyor ve robot cmd_vel'e uymuyor. Yalnız yereli kullan.
         SetEnvironmentVariable(
@@ -96,7 +99,8 @@ def generate_launch_description():
             package='rviz2',
             executable='rviz2',
             arguments=['-d', PathJoinSubstitution(
-                [FindPackageShare('kasva_bringup'), 'rviz', 'sim.rviz'])],
+                [FindPackageShare('kasva_bringup'), 'rviz',
+                 LaunchConfiguration('rviz_config')])],
             parameters=[{'use_sim_time': True}],
             condition=IfCondition(LaunchConfiguration('rviz')),
         ),

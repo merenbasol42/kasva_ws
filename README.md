@@ -1,7 +1,8 @@
 # Kasva
 
 Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
-Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider.
+Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider,
+SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar.
 
 ## Kurulum
 
@@ -10,6 +11,7 @@ Ubuntu 24.04 ve ROS 2 Jazzy gerekir.
 ```bash
 cd ~/Projects/kasva_ws
 source /opt/ros/jazzy/setup.bash
+sudo apt update
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
 ```
@@ -40,6 +42,27 @@ ros2 launch kasva_bringup obstacle_avoid.launch.py
 
 Robot engelli alanın iki ucu arasında gidip gelir. RViz'de **2D Goal Pose** ile bir
 yere tıklarsanız devriyeyi bırakıp oraya gider.
+
+### Haritalama ve navigasyon (SLAM Toolbox + Nav2)
+
+```bash
+ros2 launch kasva_bringup navigate.launch.py
+```
+
+RViz'de **2D Goal Pose** ile hedef verin. Robot rotayı planlayıp giderken haritayı da
+çıkarır. Haritayı kaydetmek için, simülasyon açıkken ikinci terminalde:
+
+```bash
+ros2 run nav2_map_server map_saver_cli -f harita   # harita.yaml ve harita.pgm
+```
+
+Kayıtlı haritayla açınca SLAM yerine AMCL çalışır, harita değişmez:
+
+```bash
+ros2 launch kasva_bringup navigate.launch.py map:=harita.yaml
+```
+
+Robot haritanın başlangıç noktasında değilse yerini **2D Pose Estimate** ile gösterin.
 
 ### Klavyeyle sürme
 
@@ -79,11 +102,14 @@ ros2 launch kasva_description display.launch.py
 | `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz |
 | `/camera/image_raw` | `sensor_msgs/Image` | robottan, 30 Hz |
 | `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
-| `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` hedefi (`odom` çerçevesinde) |
+| `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` (`odom` çerçevesinde) veya Nav2 hedefi |
+| `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita |
+| `/plan` | `nav_msgs/Path` | Nav2'nin rotası |
 
 ## Ayarlar
 
 Hız, denetleyici kazançları ve hedef noktalar `src/kasva_bringup/config/` altındadır.
+Nav2 ve AMCL ayarları `nav2.yaml`, haritalama ayarları `slam.yaml` dosyasındadır.
 `--symlink-install` ile derlediyseniz dosyayı kaydedip launch'ı yeniden başlatmak yeterlidir.
 
 Yeni pist eklemek için `src/kasva_gazebo/scripts/generate_tracks.py` içindeki `TRACKS`
@@ -100,9 +126,11 @@ colcon test-result --verbose
 
 ## Bilinen sınırlar
 
-- Engelden kaçma yalnızca anlık lidar verisine bakar, harita tutmaz. U biçimli
+- `obstacle_avoid.launch.py` yalnızca anlık lidar verisine bakar, harita tutmaz. U biçimli
   çıkmazlarda takılabilir; 30 saniye yaklaşamazsa hedefi atlar.
-- Konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
+  Böyle yerlerde `navigate.launch.py` kullanın.
+- Aynı launch'ta konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
+  `navigate.launch.py` bu kaymayı lidarla düzeltir.
 - Launch dosyaları Gazebo'yu `GZ_IP=127.0.0.1` ile yerel makineye sabitler. Gazebo'ya
   başka bir makineden bağlanacaksanız `GZ_IP` değişkenini kendiniz ayarlayın.
 
