@@ -50,16 +50,18 @@ ros2 launch kasva_bringup navigate.launch.py
 ```
 
 RViz'de **2D Goal Pose** ile hedef verin. Robot rotayı planlayıp giderken haritayı da
-çıkarır. Haritayı kaydetmek için, simülasyon açıkken ikinci terminalde:
+çıkarır. Haritayı kaydetmek için, simülasyon açıkken ikinci terminalde (proje kökünde):
 
 ```bash
-ros2 run nav2_map_server map_saver_cli -f harita   # harita.yaml ve harita.pgm
+ros2 run nav2_map_server map_saver_cli -f src/kasva_bringup/maps/harita
 ```
+
+Bu komut repodaki hazır haritanın üzerine yazar; saklamak isterseniz başka ad verin.
 
 Kayıtlı haritayla açınca SLAM yerine AMCL çalışır, harita değişmez:
 
 ```bash
-ros2 launch kasva_bringup navigate.launch.py map:=harita.yaml
+ros2 launch kasva_bringup navigate.launch.py map:=src/kasva_bringup/maps/harita.yaml
 ```
 
 Robot haritanın başlangıç noktasında değilse yerini **2D Pose Estimate** ile gösterin.
