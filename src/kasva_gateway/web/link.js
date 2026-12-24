@@ -95,6 +95,10 @@ export class Link {
     this.onState()
   }
 
+  busy() {
+    return !!this.socket?.bufferedAmount
+  }
+
   send(op, fields = {}) {
     if (this.socket?.readyState !== WebSocket.OPEN)
       return Promise.reject(new Error('Robota bağlı değil'))

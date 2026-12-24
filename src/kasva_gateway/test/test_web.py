@@ -6,6 +6,7 @@ Playwright kurulu değilse atlanır:
     .venv/bin/python -m pytest src/kasva_gateway/test/test_web.py    (kurulumu README.md içinde)
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 import re
 
@@ -295,4 +296,139 @@ def test_phone_is_used_with_a_finger(sites):
             for tab in ('Harita', 'Görevler'):      # durdur her sekmede el altındadır
                 await page.get_by_role('tab', name=tab).tap()
                 await expect(button(page, 'Durdur')).to_be_in_viewport()
+    scenario(sites, test)
+
+
+@asynccontextmanager
+async def filming(robot):
+    """Robotun algılayıcıları sürekli yayındadır."""
+    async def publish():
+        while True:
+            robot.runner.move(1.0)
+            robot.runner.see(2.0, 1.0)
+            robot.runner.film((40, 90, 160))
+            await asyncio.sleep(0.05)
+    task = asyncio.get_running_loop().create_task(publish())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+async def until(condition):
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.02)
+
+
+def test_lidar_is_shown_and_hidden(sites):
+    async def test(robot):
+        async with opened(robot) as page, filming(robot):
+            scan, toggle = page.locator('.map .scan'), button(page, 'Lidar')
+            await expect(scan).to_have_count(1)
+            assert (await scan.get_attribute('d')).count('M') == 2
+            await toggle.click()
+            await expect(scan).to_have_count(0)
+            await until(lambda: not robot.runner.scan_pub.get_subscription_count())
+            await page.reload()         # seçim hatırlanır
+            await expect(toggle).to_have_attribute('aria-pressed', 'false')
+            await toggle.click()
+            await expect(scan).to_have_count(1)
+    scenario(sites, test)
+
+
+def test_old_scan_disappears(sites):
+    async def test(robot):
+        async with opened(robot) as page:
+            async with filming(robot):
+                await expect(page.locator('.scan')).to_have_count(1)
+            await expect(page.locator('.scan')).to_have_count(0)
+    scenario(sites, test)
+
+
+def test_robot_is_driven_from_the_teleop_page(sites):
+    async def test(robot):
+        runner = robot.runner
+
+        def stopped():
+            return runner.driven and runner.driven[-1] == (0.0, 0.0)
+
+        async with opened(robot) as page, filming(robot):
+            await button(page, 'Teleoperasyon').click()
+            await expect(page.get_by_alt_text('Robotun kamerası')).to_be_visible()
+            await expect(page.locator('.no-camera')).to_have_count(0)
+            await expect(page.locator('.mini .robot')).to_be_visible()
+            await expect(page.locator('.mini .scan')).to_have_count(1)
+
+            await page.mouse.move(*await middle(button(page, 'İleri')))
+            await page.mouse.down()
+            await until(lambda: len(runner.driven) > 4)     # basılı tuttukça yinelenir
+            assert set(runner.driven) == {(0.3, 0.0)}
+            await page.mouse.move(5, 400)       # düğmeden kayan parmak da bırakılınca durdurur
+            await page.mouse.up()
+            await until(stopped)
+            count = len(runner.driven)
+            await asyncio.sleep(0.3)
+            assert len(runner.driven) == count
+
+            await button(page, 'Yavaş').click()
+            await page.keyboard.down('w')
+            await page.keyboard.down('ArrowLeft')
+            await until(lambda: runner.driven[-1] == (0.15, 0.4))
+            await page.keyboard.up('w')
+            await until(lambda: runner.driven[-1] == (0.0, 0.4))
+            await page.evaluate("window.dispatchEvent(new Event('blur'))")
+            await until(stopped)
+            await page.keyboard.up('ArrowLeft')
+
+            await button(page, 'Yükü kaldır').click()
+            await button(page, 'Yükü indir').click()
+            await until(lambda: runner.calls == [('lift', True), ('lift', False)])
+
+            # Basılıyken görev başlarsa sürüş kesilir, görev buradan durdurulabilir
+            await page.keyboard.down('ArrowUp')
+            await until(lambda: not stopped())
+            runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0)
+            await until(stopped)
+            await expect(button(page, 'İleri')).to_be_disabled()
+            await expect(button(page, 'Yükü kaldır')).to_be_disabled()
+            await button(page, 'Görevi durdur').click()
+            await until(lambda: runner.calls[-1] == ('stop',))
+            await page.keyboard.up('ArrowUp')
+
+            await button(page, 'Görevler').click()
+            await expect(page.locator('.point')).to_have_count(2)
+            await until(lambda: not runner.camera_pub.get_subscription_count())
+    scenario(sites, test)
+
+
+@pytest.mark.parametrize('width, height', [(375, 667), (667, 375), (844, 390)])
+def test_teleop_fits_a_phone_and_takes_two_fingers(sites, width, height):
+    async def test(robot):
+        options = {**PHONE, 'viewport': {'width': width, 'height': height}}
+        async with opened(robot, options) as page, filming(robot):
+            opener = (page.get_by_role('tab', name='Teleoperasyon') if width <= 800
+                      else button(page, 'Teleoperasyon'))
+            await opener.tap()
+            await expect(page.get_by_alt_text('Robotun kamerası')).to_be_visible()
+            boxes = {}
+            for name in ('İleri', 'Sola dön', 'Geri', 'Sağa dön', 'Yükü kaldır', 'Yükü indir',
+                         'Orta', 'Lidar'):
+                await expect(button(page, name)).to_be_in_viewport(ratio=1)
+                boxes[name] = await middle(button(page, name))
+            assert min((await page.locator('.stage').bounding_box()).values()) >= 0
+            assert (await page.locator('.stage').bounding_box())['height'] > 150
+
+            session = await page.context.new_cdp_session(page)
+            fingers = [{'x': x, 'y': y, 'id': i} for i, (x, y) in
+                       enumerate((boxes['İleri'], boxes['Sağa dön']))]
+
+            async def touch(kind, points):
+                await session.send(
+                    'Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+            await touch('touchStart', fingers[:1])
+            await touch('touchStart', fingers)
+            await until(lambda: (0.3, -0.7) in robot.runner.driven)
+            await touch('touchEnd', [])
+            await until(lambda: robot.runner.driven[-1] == (0.0, 0.0))
     scenario(sites, test)

@@ -95,6 +95,16 @@ def generate_launch_description():
                 'use_sim_time': True,
             }],
         ),
+        # Kamera: /camera/image_raw ve onun JPEG hali /camera/image_raw/compressed
+        Node(
+            package='ros_gz_image',
+            executable='image_bridge',
+            arguments=['/camera/image_raw'],
+            parameters=[{
+                'camera.image_raw.compressed.jpeg_quality': 85,
+                'use_sim_time': True,
+            }],
+        ),
         Node(
             package='rviz2',
             executable='rviz2',

@@ -2,12 +2,14 @@
 
 import math
 
+import cv2
 from cv_bridge import CvBridge
 from geometry_msgs.msg import Twist
+import numpy as np
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 
 from .line_detection import detect_line, draw_debug
 from .node_runner import run
@@ -21,12 +23,12 @@ class LineFollower(Node):
         self.max_speed = self.declare_parameter('max_speed', 0.5).value
         self.min_speed = self.declare_parameter('min_speed', 0.15).value
         self.max_turn = self.declare_parameter('max_turn', 2.0).value
-        self.kp = self.declare_parameter('kp', 2.0).value
-        self.kd = self.declare_parameter('kd', 0.15).value
+        self.kp = self.declare_parameter('kp', 2.7).value
+        self.kd = self.declare_parameter('kd', 0.2).value
         self.threshold = self.declare_parameter('threshold', 70).value
-        self.roi_top = self.declare_parameter('roi_top', 0.35).value
-        self.roi_bottom = self.declare_parameter('roi_bottom', 0.75).value
-        self.min_area = self.declare_parameter('min_area', 0.003).value
+        self.roi_top = self.declare_parameter('roi_top', 0.52).value
+        self.roi_bottom = self.declare_parameter('roi_bottom', 0.93).value
+        self.min_area = self.declare_parameter('min_area', 0.002).value
         self.search_turn = self.declare_parameter('search_turn', 0.8).value
         self.search_time = self.declare_parameter('search_time', 8.0).value
         self.image_timeout = self.declare_parameter('image_timeout', 0.5).value
@@ -40,13 +42,17 @@ class LineFollower(Node):
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
         self.debug_pub = self.create_publisher(Image, '~/debug_image', 1)
         self.create_subscription(
-            Image, 'camera/image_raw', self.on_image, qos_profile_sensor_data)
+            CompressedImage, 'camera/image_raw/compressed', self.on_image,
+            qos_profile_sensor_data)
         self.create_timer(0.1, self.check_camera)
 
     def on_image(self, msg):
         self.last_image = self.get_clock().now()
         now = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
-        image = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
+        # Çizgi için yarı çözünürlük yeter, açması da daha hızlıdır
+        image = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
+        if image is None:
+            return
         line = detect_line(
             image, self.threshold, self.roi_top, self.roi_bottom, self.min_area)
 

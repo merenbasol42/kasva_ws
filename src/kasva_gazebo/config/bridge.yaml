@@ -35,11 +35,7 @@
   gz_type_name: "gz.msgs.LaserScan"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/camera/image_raw"
-  gz_topic_name: "/camera/image_raw"
-  ros_type_name: "sensor_msgs/msg/Image"
-  gz_type_name: "gz.msgs.Image"
-  direction: GZ_TO_ROS
+# Kamera görüntüsünü image_bridge taşır (sim.launch.py), JPEG halini de yayınlar
 
 - ros_topic_name: "/camera/camera_info"
   gz_topic_name: "/camera/camera_info"

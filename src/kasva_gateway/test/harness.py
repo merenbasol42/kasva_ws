@@ -1,23 +1,27 @@
 """Testlerin ortak düzeneği: gerçek gateway, sahte görev yürütücü."""
 
 import asyncio
+import io
 import json
+import math
 import os
 from pathlib import Path as File
 
 os.environ['ROS_DOMAIN_ID'] = '96'    # açık bir simülasyona bağlanmasın
 
-from geometry_msgs.msg import PoseStamped, TransformStamped  # noqa: E402
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist  # noqa: E402
 from kasva_gateway import server  # noqa: E402
 from kasva_gateway.library import Library  # noqa: E402
 from kasva_gateway.ros_link import RosLink  # noqa: E402
 from kasva_interfaces.msg import MissionStatus  # noqa: E402
 from kasva_interfaces.srv import StartMission  # noqa: E402
 from nav_msgs.msg import Path  # noqa: E402
+from PIL import Image  # noqa: E402
 import rclpy  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
-from std_srvs.srv import Trigger  # noqa: E402
+from sensor_msgs.msg import CompressedImage, LaserScan  # noqa: E402
+from std_srvs.srv import SetBool, Trigger  # noqa: E402
 from tf2_ros import TransformBroadcaster  # noqa: E402
 from tornado.httpserver import HTTPServer  # noqa: E402
 from tornado.ioloop import PeriodicCallback  # noqa: E402
@@ -41,6 +45,14 @@ class FakeRunner(Node):
             MissionStatus, 'mission/status',
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.path_pub = self.create_publisher(Path, 'plan', 1)
+        self.driven = []        # elle sürüş komutları: (hız, dönüş)
+        self.create_subscription(
+            Twist, 'manual/cmd_vel',
+            lambda msg: self.driven.append((msg.linear.x, msg.angular.z)), 10)
+        self.create_service(SetBool, 'manual/lift', self.on_lift)
+        self.scan_pub = self.create_publisher(LaserScan, 'scan', 1)
+        self.camera_pub = self.create_publisher(
+            CompressedImage, 'camera/image_raw/compressed', 1)
         self.tf = TransformBroadcaster(self)
         self.report()
 
@@ -54,6 +66,24 @@ class FakeRunner(Node):
         self.calls.append(('stop',))
         response.success = True
         return response
+
+    def on_lift(self, request, response):
+        self.calls.append(('lift', request.data))
+        response.success = self.accept
+        response.message = '' if self.accept else 'Önce durdurun'
+        return response
+
+    def see(self, *ranges):
+        """Robotun önünden soluna doğru, 90 derece arayla uzaklıklar."""
+        scan = LaserScan(angle_min=0.0, angle_increment=math.pi / 2,
+                         range_min=0.1, range_max=10.0, ranges=ranges)
+        scan.header.frame_id = 'base_footprint'
+        self.scan_pub.publish(scan)
+
+    def film(self, color):
+        data = io.BytesIO()
+        Image.new('RGB', (32, 24), color).save(data, 'JPEG')
+        self.camera_pub.publish(CompressedImage(format='jpeg', data=data.getvalue()))
 
     def report(self, **fields):
         self.status_pub.publish(MissionStatus(
@@ -148,7 +178,7 @@ def scenario(sites, test):
         link, runner = RosLink(), FakeRunner()
         link.executor_.add_node(runner)
         gateway = server.Gateway(Library(link.sites_dir), link, PIN, link.site, installed(sites.parent))
-        link.listen(gateway.on_status, gateway.on_path)
+        link.listen(gateway.on_status, gateway.on_path, gateway.on_scan, gateway.on_camera)
         http = HTTPServer(gateway.application())
         socket, port = bind_unused_port()
         http.add_sockets([socket])

@@ -1,12 +1,15 @@
 """Gerçek bir bağlantı ve sahte bir görev yürütücüyle bütün yolu dener."""
 
 import asyncio
+import base64
+import io
 import json
 
 from harness import PIN, scenario
 from kasva_control.missions import list_sites, Site
 from kasva_gateway import server
 from kasva_interfaces.msg import MissionStatus
+from PIL import Image
 import pytest
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 from tornado.websocket import websocket_connect
@@ -15,6 +18,7 @@ from tornado.websocket import websocket_connect
 def test_everything_arrives_after_login(sites):
     async def test(robot):
         device = await robot.device()
+        await device.until(lambda latest: latest['status']['site'])
         assert device.latest['sites'] == {
             'type': 'sites', 'sites': ['depo'], 'robot_site': 'depo'}
         assert device.latest['map']['width'] == 200
@@ -105,6 +109,7 @@ def test_silent_robot_is_reported(sites, monkeypatch):
         device = await robot.device()
         monkeypatch.setattr('kasva_gateway.ros_link.REPLY_TIMEOUT', 0.2)
         robot.link.executor_.remove_node(robot.runner)
+        await asyncio.sleep(0.1)    # süren bekleyiş düğümün servislerini hâlâ dinliyor
         assert (await device.ask('stop'))['message'] == 'Robot yanıt vermedi'
         robot.runner.destroy_node()
         await device.until(lambda latest: not latest['status']['connected'])
@@ -123,6 +128,76 @@ def test_late_command_does_not_move_the_robot(sites, monkeypatch):
             assert (await device.ask(op, **fields))['ok'] is False
         assert robot.runner.calls == []
         assert (await device.ask('stop'))['ok']     # durdurmak için geç değildir
+    scenario(sites, test)
+
+
+async def repeat(action, device, condition):
+    """Abonelik kurulana kadar yayını yineler."""
+    async def publish():
+        while True:
+            action()
+            await asyncio.sleep(0.05)
+    task = asyncio.get_running_loop().create_task(publish())
+    try:
+        await device.until(condition)
+    finally:
+        task.cancel()
+
+
+def test_sensors_are_sent_only_to_devices_that_watch(sites):
+    async def test(robot):
+        runner = robot.runner
+        first, second = await robot.device(), await robot.device()
+        assert runner.scan_pub.get_subscription_count() == 0
+        assert (await first.ask('watch', sensors=['scan', 'camera']))['ok']
+
+        def publish():
+            runner.move(1.5)
+            runner.see(2.0, 1.0, float('inf'))
+            runner.film((200, 30, 30))
+        await repeat(publish, first, lambda latest: 'scan' in latest and 'camera' in latest)
+        assert first.latest['scan']['points'] == [[3.5, 0.0], [1.5, 1.0]]   # haritada
+        picture = Image.open(io.BytesIO(base64.b64decode(first.latest['camera']['jpeg'])))
+        assert picture.size == (32, 24)
+        assert picture.getpixel((5, 5)) == pytest.approx((200, 30, 30), abs=6)
+
+        await second.ask('stop')
+        assert not {'scan', 'camera'} & set(second.latest)
+        for sensors in ('scan', ['ses'], [['scan']], None):
+            assert (await first.ask('watch', sensors=sensors))['ok'] is False
+        first.connection.close()        # bakan kalmayınca robot da dinlemeyi bırakır
+        async with asyncio.timeout(5):
+            while runner.scan_pub.get_subscription_count() or \
+                    runner.camera_pub.get_subscription_count():
+                await asyncio.sleep(0.02)
+    scenario(sites, test)
+
+
+def test_robot_is_driven_and_lifted_by_hand(sites, monkeypatch):
+    async def test(robot):
+        runner, device = robot.runner, await robot.device()
+        assert (await device.play('drive', speed=0.3, turn=-0.5))['ok']
+        assert (await device.play('lift', up=True))['ok']
+        assert (await device.play('lift', up='evet'))['ok'] is False
+        assert (await device.play('drive', speed='hızlı', turn=0))['ok'] is False
+        runner.accept = False
+        assert (await device.play('lift', up=False))['message'] == 'Önce durdurun'
+        assert runner.calls == [('lift', True), ('lift', False)]
+
+        runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0)
+        await device.until(lambda latest: latest['status']['state'] == 'running')
+        assert 'önce durdurun' in (await device.play('drive', speed=0.3, turn=0))['message']
+        runner.report(state=MissionStatus.STOPPED)
+        await device.until(lambda latest: latest['status']['state'] == 'stopped')
+
+        monkeypatch.setattr(server, 'MAX_DRIVE_AGE', 0.1)
+        seen = device.latest['robot']['time']
+        await asyncio.sleep(0.2)
+        assert 'geç ulaştı' in (
+            await device.ask('drive', speed=0.3, turn=0, time=seen))['message']
+        assert (await device.ask('drive', speed=0, turn=0))['ok']   # durmak için geç değildir
+        await asyncio.sleep(0.2)
+        assert runner.driven == [(0.3, -0.5), (0.0, 0.0)]
     scenario(sites, test)
 
 

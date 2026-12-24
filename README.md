@@ -68,6 +68,21 @@ ros2 service call /mission/start kasva_interfaces/srv/StartMission "{mission: Gi
 ros2 service call /mission/stop std_srvs/srv/Trigger
 ```
 
+Haritadaki pembe noktalar lidarın o an gördükleridir; **Lidar** düğmesi gizler ya da gösterir.
+
+#### Teleoperasyon
+
+Üstteki (telefonda alttaki) **Teleoperasyon** robotu elle sürme sayfasıdır. Ortada kamera, sağ üst
+köşede harita vardır.
+
+- Yön düğmeleri basılı tutuldukça robot gider, bırakılınca durur. İki yön birlikte
+  basılırsa kavis çizer. Klavyede ok tuşları ya da W A S D kullanılır.
+- **Yükü kaldır** ve **Yükü indir** asansörü sonuna kadar götürür. Asansör hareket ederken
+  robot sürülmez.
+- Görev çalışırken elle kontrol kapalıdır; aynı sayfadan görevi durdurabilirsiniz.
+
+Elle sürüşte robot engel görünce kendisi durmaz. Bağlantı koparsa yarım saniye içinde durur.
+
 #### Telefon, tablet ya da başka bilgisayardan kullanma
 
 Aynı ağdaki cihazın tarayıcısında çıktıdaki adresi açıp PIN'i girin. Cihaza bir şey kurmak
@@ -95,9 +110,9 @@ ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,gateway,amcl
 ros2 launch kasva_bringup warehouse.launch.py logs:=all    # hepsi
 ```
 
-Adlar: `gazebo`, `parameter_bridge`, `robot_state_publisher`, `create`, `map_server`, `amcl`,
-`planner_server`, `controller_server`, `behavior_server`, `bt_navigator`, `lifecycle_manager`,
-`mission_runner`, `gateway`, `rviz2`.
+Adlar: `gazebo`, `parameter_bridge`, `image_bridge`, `robot_state_publisher`, `create`,
+`map_server`, `amcl`, `planner_server`, `controller_server`, `behavior_server`, `bt_navigator`,
+`lifecycle_manager`, `mission_runner`, `gateway`, `rviz2`.
 
 Depo çalışırken düğümlerin loglarını süzmek için ikinci terminalde `ros2 run rqt_console
 rqt_console` açın. Gazebo'nun kendi çıktısı orada görünmez.
@@ -201,10 +216,11 @@ ros2 launch kasva_description display.launch.py
 |---|---|---|
 | `/cmd_vel` | `geometry_msgs/Twist` | robota |
 | `/lift/position` | `std_msgs/Float64` | robota, asansörün hedef yüksekliği (m) |
+| `/manual/cmd_vel` | `geometry_msgs/Twist` | `mission_runner`'a, elle sürüş; görev çalışırken uygulanmaz |
 | `/joint_states` | `sensor_msgs/JointState` | robottan, tekerler ve asansör |
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | robottan |
 | `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz, öndeki 180 derece |
-| `/camera/image_raw` | `sensor_msgs/Image` | robottan, 30 Hz |
+| `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | robottan, 1280x720 JPEG, 30 Hz. Ham hali `/camera/image_raw` |
 | `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
 | `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` (`odom` çerçevesinde) veya Nav2 hedefi |
 | `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita |
@@ -238,6 +254,8 @@ yazar. Ayakların yerini değiştirirseniz `kasva_control/rack.py` içindeki `LE
 Çarpışma kutuları, sensör yerleri ve kameranın eğimi (`camera_pitch`)
 `kasva.urdf.xacro` içindedir. Gövde ölçüsü değişirse `nav2.yaml` içindeki `footprint` ile
 `warehouse.yaml` içindeki sınırlar ve `obstacle_avoider.yaml` içindeki koridor genişlikleri de değişmelidir.
+Kameranın eğimi ya da görüş açısı değişirse `line_follower.yaml` içindeki `roi_top` ve
+`roi_bottom` da değişmelidir.
 
 Yeni pist eklemek için `src/kasva_gazebo/scripts/generate_tracks.py` içindeki `TRACKS`
 sözlüğüne kapalı bir eğri ekleyip betiği çalıştırın. Ardından pistin adını
@@ -277,6 +295,8 @@ Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirme
   Böyle yerlerde `navigate.launch.py` kullanın.
 - Arayüz tek robot ve tek raf tipi içindir. Rafların yerini takip etmez: "Yük al" adımı
   noktada raf bulamazsa görev durur.
+- Robotta yük algılayıcısı yoktur: asansör yukarıdaysa yüklü sayılır. Elle indirilen yükten sonra
+  başlatılan görev, robot oradan 1 metre uzaklaşmadıysa önce rafın altından geri çıkar.
 - Depoda raf hedefin yaklaşık 10 cm yakınına bırakılır; hata AMCL'nin konum hatasıdır.
   Robot rafın altından geri geri çıkar ve bu sırada arkasını görmez.
 - `obstacle_avoid.launch.py` içinde konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.

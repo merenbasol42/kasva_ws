@@ -1,6 +1,7 @@
 :root {
   --ink: #1b2430; --muted: #5f6b78; --line: #d5dce3; --surface: #fff; --canvas: #e6eaee;
   --hover: #eff3f6; --accent: #1f5fa8; --robot: #d9531e; --drop: #6a4c9c;
+  --lidar: #c4007a;
   --good: #27734a; --warn: #8a5a00; --bad: #b3261e;
   --control: 34px; --text: 14px;
   color-scheme: light;
@@ -63,6 +64,15 @@ header {
   padding: 8px 16px; border-bottom: 1px solid var(--line);
 }
 header select { flex: 0 1 220px; }
+.pages { display: flex; }
+.pages .button, .speeds .button { border-radius: 0; }
+.pages .button + .button, .speeds .button + .button { margin-left: -1px; }
+.pages .button:first-child, .speeds .button:first-child { border-radius: 6px 0 0 6px; }
+.pages .button:last-child, .speeds .button:last-child { border-radius: 0 6px 6px 0; }
+.pages .button[aria-pressed=true], .speeds .button[aria-pressed=true], .button.toggle[aria-pressed=true] {
+  background: color-mix(in srgb, var(--accent) 12%, white); border-color: var(--accent);
+  color: var(--accent); font-weight: 600; position: relative;
+}
 .connection { white-space: nowrap; color: var(--ink); }
 .connection::before {
   content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
@@ -103,6 +113,7 @@ nav { display: none; }
 .robot .body { fill: var(--robot); }
 .robot .front { fill: #fff; }
 .robot .load { fill: none; stroke: var(--robot); stroke-width: 2; }
+.scan { fill: none; stroke: var(--lidar); stroke-width: 4.5; stroke-linecap: round; pointer-events: none; }
 .tools { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 6px; pointer-events: none; }
 .tools .button { pointer-events: auto; }
 .tools .button:disabled { opacity: 1; color: #98a2ad; }
@@ -166,6 +177,45 @@ nav { display: none; }
 .now .failed { color: var(--bad); }
 .now .succeeded { color: var(--good); }
 
+/* Teleoperasyon: ortada kamera, sağ üstte harita, altta düğmeler */
+.app.drive { grid: "header" auto "stage" minmax(0, 1fr) "controls" auto "tabs" auto / minmax(0, 1fr); }
+.stage { grid-area: stage; position: relative; overflow: hidden; background: var(--ink); }
+.camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.camera.stale { opacity: .35; }
+.no-camera {
+  position: absolute; top: 50%; left: 50%; translate: -50% -50%;
+  padding: 6px 12px; border-radius: 6px; background: var(--ink); color: #fff;
+}
+.mini {
+  position: absolute; top: 12px; right: 12px; width: clamp(150px, 22%, 300px); aspect-ratio: 4 / 3;
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.mini .point { cursor: default; }
+.mini .scan { stroke-width: 3; }
+.stage-tools { position: absolute; top: 12px; left: 12px; }
+.controls {
+  grid-area: controls; display: grid; grid-template-columns: auto minmax(0, 380px) auto;
+  justify-content: space-between; align-items: center; gap: 24px; padding: 12px 24px;
+  border-top: 1px solid var(--line); user-select: none; -webkit-user-select: none;
+}
+.pad { display: grid; grid: ". forward ." 1fr "left back right" 1fr / 84px 84px 84px; gap: 6px; }
+.direction {
+  min-height: 60px; padding: 0; display: grid; place-content: center; justify-items: center;
+  touch-action: none; -webkit-touch-callout: none;
+}
+.direction .arrow { font-size: 22px; line-height: 1.1; }
+.direction.forward { grid-area: forward; }
+.direction.left { grid-area: left; }
+.direction.back { grid-area: back; }
+.direction.right { grid-area: right; }
+.direction[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.middle { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.speeds { display: flex; }
+.speeds .button { flex: 1; }
+.lift { display: grid; gap: 6px; width: 150px; text-align: center; }
+.lift .button { min-height: 52px; font-weight: 600; }
+.lift small { color: var(--muted); }
+
 /* Giriş, pencereler, uyarı */
 .login { max-width: 320px; margin: 0 auto; padding: 18vh 16px 0; display: grid; gap: 10px; }
 .login input { height: 46px; font-size: 20px; letter-spacing: 2px; }
@@ -194,8 +244,30 @@ dialog .end { margin-top: 16px; }
   .tools { flex-wrap: wrap; left: 8px; right: 8px; }
   .tools .button { padding: 0 8px; }
   .play { padding: 8px 12px; gap: 8px; }
-  nav { grid-area: tabs; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+  .pages { display: none; }
+  nav { grid-area: tabs; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
   nav button { min-height: 48px; border: 0; border-top: 3px solid transparent; background: none; color: var(--muted); }
   nav button[aria-selected=true] { border-top-color: var(--accent); color: var(--accent); font-weight: 600; }
   .toast { bottom: 190px; }
+  .controls { grid: "middle middle" auto "pad lift" auto / auto minmax(0, 150px); gap: 10px; padding: 10px 12px; }
+  .controls .middle { grid-area: middle; }
+  .camera { object-position: bottom; }     /* harita üstteki boşluğa gelsin */
+  .controls .lift { width: auto; }
+  .pad { grid-template-columns: repeat(3, 62px); }
+  .keys { display: none; }
 }
+/* Yan tutulan telefon: düğmeler kameranın iki yanında, başparmakların altında */
+@media (max-height: 480px) {
+  .app.drive { grid: "header header header" auto "pad stage lift" minmax(0, 1fr) "middle middle middle" auto "tabs tabs tabs" auto / auto minmax(0, 1fr) auto; }
+  .drive header { padding: 4px 12px; }
+  .drive .controls { display: contents; }
+  .drive .pad { grid-area: pad; align-self: center; grid-template-columns: repeat(3, 56px); padding: 0 8px; }
+  .drive .direction small { font-size: 12px; letter-spacing: -.2px; }
+  .drive .controls .lift { grid-area: lift; align-self: center; width: 122px; padding: 0 8px; }
+  .drive .lift .button { padding: 0 4px; }
+  .drive .controls .middle { grid-area: middle; grid-template-columns: minmax(0, 1fr) 260px; align-items: center; padding: 4px 12px; }
+  .drive .keys { display: none; }
+  .drive nav button { min-height: 36px; }
+}
+/* Uyarı sürüş düğmelerinin üstüne gelmesin */
+.app.drive ~ .toast { bottom: auto; top: 72px; }

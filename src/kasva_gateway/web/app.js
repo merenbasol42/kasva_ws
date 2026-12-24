@@ -4,10 +4,11 @@ import { h, render } from './dom.js'
 import { cancel, mapView, observeSize, revealPoint } from './map.js'
 import { missionPanel } from './panel.js'
 import {
-  canStart, createSite, deleteMission, here, link, online, onUpdate, openMission, openSite,
-  resume, running, start, state, stop, toast, update,
+  canStart, createSite, deleteMission, link, online, onUpdate, openMission, openSite,
+  resume, running, showPage, start, state, stop, toast, update,
 } from './store.js'
-import { button } from './widgets.js'
+import { teleopPage } from './teleop.js'
+import { button, statusLine } from './widgets.js'
 
 function loginView() {
   return h('form', {
@@ -30,6 +31,10 @@ const waitingView = () => h('div', { class: 'login' },
   h('p', { role: 'status' }, 'Robota bağlanılıyor…'),
   h('p', { class: 'hint' }, 'Uzun sürerse robotun açık olduğunu ve bu cihazın aynı ağda bulunduğunu denetleyin.'))
 
+const pageButton = (page, label) => button(label, () => showPage(page), {
+  key: page, 'aria-pressed': String(state.page === page),
+})
+
 function header() {
   const { status } = state
   const [kind, text] = !online() ? ['bad', 'Bağlantı yok']
@@ -42,35 +47,19 @@ function header() {
       !state.site && h('option', { key: '?', value: '' }, state.sites.length ? 'Depo seçin' : 'Depo yok'),
       state.sites.map(name => h('option', { key: name, value: name }, name))),
     button('Yeni depo', () => { state.dialog = 'site'; update() }, { disabled: !online() }),
+    h('div', { class: 'pages', role: 'group', 'aria-label': 'Sayfa' },
+      pageButton('missions', 'Görevler'), pageButton('drive', 'Teleoperasyon')),
     h('div', { class: 'grow' }),
-    status.connected && h('span', { class: 'load-text' }, status.loaded ? 'Robot yüklü' : 'Robot boş'),
+    status.connected && state.page === 'missions' && h('span', { class: 'load-text' }, status.loaded ? 'Robot yüklü' : 'Robot boş'),
     h('span', { class: `connection ${kind}`, role: 'status' }, text))
-}
-
-function statusText() {
-  const { status } = state
-  if (!online())
-    return 'Bağlantı koptu, yeniden bağlanılıyor. Çalışan görev robotta sürer.'
-  if (!status.connected)
-    return 'Robot hazır değil. Görevleri yine de düzenleyebilirsiniz.'
-  if (!here())
-    return `Robot “${status.site}” deposunda. Oynatmak için o depoyu açın.`
-  return status.message
 }
 
 function playBar() {
   const { status } = state
   const mission = openMission()
-  const details = status.connected && status.mission && [
-    status.mission,
-    status.step >= 0 && `${status.step + 1}. adım`,
-    status.round > 1 && `${status.round}. tur`,
-  ].filter(Boolean).join(', ')
   const paused = status.resume_step >= 0
   return h('footer', { class: 'play' },
-    h('div', { class: 'now', role: 'status' },
-      details && h('small', null, details),
-      h('b', { class: online() ? status.state : '' }, statusText())),
+    statusLine(),
     // Çalışırken durdur düğmesi her zaman ekrandadır
     h('div', { class: 'row' }, running()
       ? button('Durdur', stop, { key: 'stop', kind: 'danger large', disabled: !online() })
@@ -86,10 +75,19 @@ function playBar() {
         ]))
 }
 
+// Dar ekranda alttaki sekmeler; teleoperasyon ayrı bir sayfadır
+const shownTab = () => state.page === 'drive' ? 'drive' : state.tab
 const tab = (name, label) => h('button', {
-  type: 'button', role: 'tab', 'aria-selected': String(state.tab === name),
-  onclick: () => { state.tab = name; update() },
+  type: 'button', role: 'tab', 'aria-selected': String(shownTab() === name),
+  onclick: () => {
+    if (name !== 'drive')
+      state.tab = name
+    showPage(name === 'drive' ? 'drive' : 'missions')
+    update()
+  },
 }, label)
+const tabs = () => h('nav', { role: 'tablist' },
+  tab('map', 'Harita'), tab('missions', 'Görevler'), tab('drive', 'Teleoperasyon'))
 
 function closeDialog() {
   state.dialog = ''
@@ -159,9 +157,11 @@ function page() {
   if (!state.status)
     return [waitingView()]
   return [
-    h('div', { class: `app show-${state.tab}` },
-      header(), mapView(), missionPanel(), playBar(),
-      h('nav', { role: 'tablist' }, tab('map', 'Harita'), tab('missions', 'Görevler'))),
+    // key: sayfa değişince her şey baştan çizilir, haritalar birbirinin öğelerini kullanmaz
+    state.page === 'drive'
+      ? h('div', { key: 'drive', class: 'app drive' }, header(), teleopPage(), tabs())
+      : h('div', { key: 'missions', class: `app show-${state.tab}` },
+          header(), mapView(), missionPanel(), playBar(), tabs()),
     state.dialog === 'delete' && deleteDialog(),
     state.dialog === 'site' && siteDialog(),
     !state.dialog && toastView(),

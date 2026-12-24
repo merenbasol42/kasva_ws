@@ -9,6 +9,12 @@ export const state = {
   status: null,
   pose: null,
   path: [],
+  scan: [],           // lidarın gördüğü noktalar, haritada
+  scanTime: 0,
+  camera: '',         // son görüntü, base64 JPEG
+  cameraTime: 0,
+  lidar: localStorage.getItem('lidar') !== 'off',
+  page: 'missions',   // 'missions' ya da 'drive'
   mission: '',        // açık görev
   point: '',          // seçili nokta
   adding: false,      // haritaya nokta eklenmek üzere
@@ -70,6 +76,8 @@ const receive = {
     robotTime = time
   },
   path({ points }) { state.path = points },
+  scan({ points }) { Object.assign(state, { scan: points, scanTime: Date.now() }) },
+  camera({ jpeg }) { Object.assign(state, { camera: jpeg, cameraTime: Date.now() }) },
   notice({ message }) { toast(message) },
 }
 
@@ -87,15 +95,47 @@ function showSaved() {
     state.point = ''
 }
 
+let lost = () => {}
+export function onLost(callback) { lost = callback }
+
 export const link = new Link(
   message => { receive[message.type]?.(message); update() },
   () => {
-    if (link.state === 'online' && wanted)
-      openSite(wanted)
-    if (link.state !== 'online')
+    if (link.state === 'online') {
+      if (wanted)
+        openSite(wanted)
+      watch()
+    } else {
       state.adding = false
+      lost()
+    }
     update()
   })
+
+// Lidar ve kamera yalnızca bakılırken gönderilir
+function watch() {
+  const sensors = document.hidden ? []
+    : [state.lidar && 'scan', state.page === 'drive' && 'camera'].filter(Boolean)
+  if (online())
+    attempt(link.send('watch', { sensors }))
+}
+document.addEventListener('visibilitychange', watch)
+
+export function showPage(page) {
+  if (state.page === page)
+    return
+  Object.assign(state, { page, camera: '', adding: false })
+  lost()      // sayfadan çıkılırken robot sürülüyorsa dursun
+  watch()
+  update()
+}
+
+export function toggleLidar() {
+  state.lidar = !state.lidar
+  localStorage.setItem('lidar', state.lidar ? 'on' : 'off')
+  watch()
+  update()
+}
 
 // Ekranda hesaplananlar
 
@@ -106,6 +146,11 @@ export const running = () => state.status?.state === 'running'
 // Robot, ekranda açık olan depoda mı
 export const here = () => !!state.site && state.status?.site === state.site.site
 export const canStart = () => online() && state.status?.connected && here() && !running()
+export const canDrive = () =>
+  state.page === 'drive' && online() && state.status?.connected && !running()
+// Tarama kesildiyse eski noktalar engel sanılmasın
+export const freshScan = () =>
+  state.lidar && here() && Date.now() - state.scanTime < 1500 ? state.scan : []
 // Çalışan görevin adımları değişirse gösterilen adım kayar
 export const locked = () => running() && here() && state.status.mission === state.mission
 export const problem = mission =>
@@ -189,3 +234,19 @@ export function start(mission) {
 }
 export const resume = () => attempt(link.send('resume', { time: robotTime }))
 export const stop = () => attempt(link.send('stop'))
+
+// Elle kontrol. Hız m/s, dönüş rad/s, sola artı. Robot kabul etmezse false verir.
+export async function drive(speed, turn) {
+  // Ağ tıkalıysa komut biriktirme; dur komutu yine de gider
+  if ((speed || turn) && link.busy())
+    return true
+  try {
+    await link.send('drive', { speed, turn, time: robotTime })
+    return true
+  } catch (error) {
+    if (error.refused)
+      toast(error.message)
+    return false
+  }
+}
+export const lift = up => attempt(link.send('lift', { up, time: robotTime }))

@@ -15,13 +15,15 @@ from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, LaserScan
 from std_msgs.msg import Float64
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .heading_planner import inverse_transform, scan_to_points, transform
 from .missions import check, Site, SiteError
 from .node_runner import run
 from .rack import compose, fit_rack, is_blocked, LEG_RADIUS, line_command, push_back
+
+CLEAR_OF_RACK = 1.0     # m, robotla rafın merkezleri bu kadar uzaksa birbirine değmezler
 
 
 class MissionError(Exception):
@@ -38,6 +40,9 @@ class MissionRunner(Node):
 
     Adımlar üreteçtir (generator): her yield'de zamanlayıcının bir sonraki
     çağrısı beklenir, bu sırada düğüm konuları dinlemeye devam eder.
+
+    Görev çalışmıyorken elle verilen sürüş ve asansör komutlarını da uygular. Robotu tek
+    düğüm sürdüğü için elle kontrol ile görev birbirine karışmaz.
     """
 
     def __init__(self):
@@ -51,6 +56,9 @@ class MissionRunner(Node):
         self.lift_height = self.declare_parameter('lift_height', 0.12).value
         self.nav_attempts = self.declare_parameter('nav_attempts', 3).value
         self.data_timeout = self.declare_parameter('data_timeout', 0.5).value
+        self.manual_speed = self.declare_parameter('manual_speed', 0.5).value
+        self.manual_turn = self.declare_parameter('manual_turn', 1.0).value
+        self.manual_timeout = self.declare_parameter('manual_timeout', 0.5).value
         self.footprint = self.declare_footprint('footprint')
         self.loaded_footprint = self.declare_footprint('loaded_footprint')
 
@@ -66,6 +74,8 @@ class MissionRunner(Node):
         self.sending = None         # yanıtı beklenen Nav2 hedefi
         self.lift_checked = False
         self.mission = None         # çalışan görevin üreteci
+        self.manual_time = None     # son elle sürüş komutu; robot duruyorsa None
+        self.manual_lift = None     # elle başlatılan asansör hareketinin üreteci
         self.steps = []
         self.looping = False
         self.status = MissionStatus(site=self.site_name, step=-1, resume_step=-1,
@@ -88,6 +98,8 @@ class MissionRunner(Node):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_service(StartMission, 'mission/start', self.on_start)
         self.create_service(Trigger, 'mission/stop', self.on_stop)
+        self.create_subscription(Twist, 'manual/cmd_vel', self.on_manual_drive, 1)
+        self.create_service(SetBool, 'manual/lift', self.on_manual_lift)
         self.publish_status()
         self.create_timer(0.05, self.update)
         # Nav2 geç açılsa ya da yeniden başlasa da güncel sınırı alsın
@@ -164,6 +176,8 @@ class MissionRunner(Node):
         """Görevi dosyadan okuyup başlatır. Sonraki düzenlemeler çalışanı etkilemez."""
         if self.mission is not None:
             raise SiteError(f"'{self.status.mission}' görevi çalışıyor, önce durdurun")
+        if self.manual_lift is not None:
+            raise SiteError('Asansör hareket ediyor, durunca yeniden deneyin')
         site = Site(self.sites_dir, self.site_name)
         mission = site.load_mission(name)
         loop = loop or mission.loop
@@ -171,6 +185,7 @@ class MissionRunner(Node):
             if issue.blocking:
                 where = f'{issue.step + 1}. adım: ' if issue.step >= 0 else ''
                 raise SiteError(where + issue.message)
+        self.stop_manual_drive()
         self.steps, self.looping = mission.steps, loop
         self.status.mission = name
         self.status.round = 1
@@ -199,10 +214,66 @@ class MissionRunner(Node):
         self.status.step = -1
         self.report(message, state)
 
+    # Elle kontrol
+
+    def on_manual_drive(self, msg):
+        # Yarım kalkmış raf ayaklarını sürüklemesin: asansör hareket ederken sürülmez
+        if self.mission is not None or self.manual_lift is not None:
+            return
+        speed = float(np.clip(msg.linear.x, -self.manual_speed, self.manual_speed))
+        turn = float(np.clip(msg.angular.z, -self.manual_turn, self.manual_turn))
+        if not math.isfinite(speed + turn):
+            return
+        self.manual_time = self.get_clock().now() if speed or turn else None
+        self.drive(speed, turn)
+
+    def stop_manual_drive(self):
+        if self.manual_time is not None:
+            self.manual_time = None
+            self.drive(0.0, 0.0)
+
+    def on_manual_lift(self, request, response):
+        if self.mission is not None:
+            response.message = f"'{self.status.mission}' görevi çalışıyor, önce durdurun"
+        elif self.lift is None:
+            response.message = 'Asansörden veri gelmiyor'
+        else:
+            self.stop_manual_drive()
+            self.manual_lift = self.lift_by_hand(request.data)
+            response.success = True
+        return response
+
+    def lift_by_hand(self, up):
+        self.report('Yük kaldırılıyor' if up else 'Yük indiriliyor', MissionStatus.IDLE)
+        # Yük algılayıcısı yok: asansör yukarıdaysa üstünde raf var sayılır
+        if up:
+            self.set_loaded(True)
+        yield from self.move_lift(self.lift_height if up else 0.0)
+        if not up and self.loaded:
+            self.dock = self.pose   # indirilen rafın altındayız, görev önce oradan çıksın
+            self.set_loaded(False)
+        self.report('Yük kaldırıldı' if up else 'Yük indirildi')
+
+    def update_manual(self):
+        if self.manual_time is not None:
+            if self.age(self.manual_time) > self.manual_timeout:
+                self.stop_manual_drive()    # komut kesildi, bağlantı kopmuş olabilir
+            if self.dock and math.dist(self.pose[:2], self.dock[:2]) > CLEAR_OF_RACK:
+                self.dock = None            # rafın altından elle çıkıldı
+        if self.manual_lift is not None:
+            try:
+                next(self.manual_lift)
+            except StopIteration:
+                self.manual_lift = None
+            except MissionError as error:
+                self.manual_lift = None
+                self.report(f'Asansör durdu: {error}')
+
     # Görev
 
     def update(self):
         if self.mission is None:
+            self.update_manual()
             return
         try:
             next(self.mission)

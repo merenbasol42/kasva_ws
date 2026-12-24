@@ -56,7 +56,7 @@ async def serve(link):
         sys.exit(f'{link.port} portu açılamadı: {error.strerror}')
     link.get_logger().info(f'Arayüz: http://{own_address()}:{link.port}  PIN: {pin}')
 
-    link.listen(gateway.on_status, gateway.on_path)
+    link.listen(gateway.on_status, gateway.on_path, gateway.on_scan, gateway.on_camera)
     timer = PeriodicCallback(gateway.poll, 100)
     timer.start()
     await stopping.wait()

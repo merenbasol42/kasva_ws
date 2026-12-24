@@ -2,8 +2,8 @@
 
 import { h, s } from './dom.js'
 import {
-  addPoint, deletePoint, here, online, openMission, renamePoint, selectedPoint, setPoint, state,
-  toast, update,
+  addPoint, deletePoint, freshScan, here, online, openMission, renamePoint, selectedPoint, setPoint,
+  state, toast, toggleLidar, update,
 } from './store.js'
 import { button, decimal, field, parse } from './widgets.js'
 
@@ -12,7 +12,11 @@ const RACK = { length: 0.60, width: 0.84 }
 const ROBOT = { length: 0.74, width: 0.55 }
 const APPROACH = 1.5
 
-const view = { zoom: 60, x: 0, y: 0, width: 0, height: 0, fitted: true, map: null }
+const MINI_ZOOM = 20     // piksel/m, küçük haritada bundan uzaklaşılmaz
+
+const newView = () => ({ zoom: 60, x: 0, y: 0, width: 0, height: 0, fitted: true, map: null })
+const main = newView(), mini = newView()
+let view = main         // ekrandaki; büyük ve küçük harita aynı anda görünmez
 const sx = x => view.x + x * view.zoom
 const sy = y => view.y - y * view.zoom
 const wx = x => (x - view.x) / view.zoom
@@ -66,7 +70,9 @@ const resized = new ResizeObserver(([entry]) => {
   if (!width || !height)
     return      // dar ekranda öteki sekme açık
   Object.assign(view, { width, height })
-  if (view.fitted)
+  if (view === mini)
+    update()
+  else if (view.fitted)
     fit()
 })
 let observed = null
@@ -254,6 +260,30 @@ function drawRobot() {
     s('rect', { class: 'front', x: length * 0.29, y: -width * 0.3, width: length * 0.09, height: width * 0.6, rx: 1 }))
 }
 
+// Her ölçüm bir nokta: sıfır uzunlukta, ucu yuvarlak çizgi
+const drawScan = () => {
+  const points = freshScan()
+  return points.length > 0 && s('path', {
+    key: 'scan', class: 'scan',
+    d: points.map(([x, y]) => `M${sx(x).toFixed(1)} ${sy(y).toFixed(1)}h0`).join(''),
+  })
+}
+
+const drawMap = map => map && s('image', {
+  key: map.site, href: `data:image/png;base64,${map.png}`, preserveAspectRatio: 'none',
+  x: sx(map.x), y: sy(map.y + map.height * map.resolution),
+  width: map.width * map.resolution * view.zoom, height: map.height * map.resolution * view.zoom,
+})
+
+const drawPath = () => here() && state.path.length > 1 && s('polyline', {
+  key: 'path', class: 'path', points: state.path.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' '),
+})
+
+export const lidarButton = () => button('Lidar', toggleLidar, {
+  key: 'lidar', kind: 'toggle', 'aria-pressed': String(state.lidar),
+  title: state.lidar ? 'Lidar noktalarını gizle' : 'Lidar noktalarını göster',
+})
+
 function pointCard() {
   const point = selectedPoint()
   if (!point || gesture?.kind === 'point' || gesture?.kind === 'turn')
@@ -283,7 +313,35 @@ function pointCard() {
       'Ok, robotun rafın altına giriş yönüdür. Kesik çizgi boyunca yol boş olmalı.'))
 }
 
+// Teleoperasyon sayfasının köşesindeki harita. Bütün depo sığmıyorsa robotu izler.
+export function miniMap() {
+  view = mini
+  const { map } = state
+  if (map && view.width) {
+    const w = map.width * map.resolution, h = map.height * map.resolution
+    const whole = Math.min(view.width / w, view.height / h)
+    view.zoom = Math.max(whole, MINI_ZOOM)
+    const pose = here() && state.pose
+    // Robot ortada; harita kenarı kutunun içine girmesin, sığan yönde ortalansın
+    const place = (size, low, length, at) => {
+      const half = size / 2 / view.zoom
+      return length <= 2 * half ? low + length / 2
+        : Math.max(low + half, Math.min(low + length - half, at ?? low + length / 2))
+    }
+    view.x = view.width / 2 - place(view.width, map.x, w, pose?.x) * view.zoom
+    view.y = view.height / 2 + place(view.height, map.y, h, pose?.y) * view.zoom
+  }
+  return h('div', { class: 'map mini' },
+    s('svg', { role: 'img', 'aria-label': 'Harita' },
+      drawMap(map),
+      state.site?.points.map(point => s('g', {
+        key: point.name, class: 'point', transform: `translate(${sx(point.x)} ${sy(point.y)})`,
+      }, pointShape(point, false))),
+      drawPath(), drawRobot(), drawScan()))
+}
+
 export function mapView() {
+  view = main
   const { map } = state
   if (map && map !== view.map) {
     const same = view.map && ['site', 'width', 'height', 'resolution', 'x', 'y']
@@ -292,27 +350,20 @@ export function mapView() {
     if (!same)
       fit()     // yeniden bağlanınca kullanıcının bakışı bozulmasın
   }
-  const metre = map ? map.resolution * view.zoom : 0
   return h('main', { class: 'map' },
     s('svg', {
       class: state.adding ? 'adding' : gesture?.kind === 'pan' && gesture.moved ? 'panning' : '',
       role: 'group', 'aria-label': 'Harita',
       onpointerdown, onpointermove, onpointerup, onpointercancel: onpointerup, onwheel,
     },
-      map && s('image', {
-        key: map.site, href: `data:image/png;base64,${map.png}`, preserveAspectRatio: 'none',
-        x: sx(map.x), y: sy(map.y + map.height * map.resolution),
-        width: map.width * metre, height: map.height * metre,
-      }),
-      here() && state.path.length > 1 && s('polyline', {
-        key: 'path', class: 'path', points: state.path.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' '),
-      }),
+      drawMap(map),
+      drawPath(),
       state.site?.points.map(drawPoint),
       gesture?.kind === 'add' && s('g', {
         key: 'new', class: 'point active',
         transform: `translate(${sx(gesture.point.x)} ${sy(gesture.point.y)})`,
       }, pointShape(gesture.point, true)),
-      drawRobot()),
+      drawRobot(), drawScan()),
     h('div', { class: 'tools' },
       button(state.adding ? 'Vazgeç' : 'Nokta ekle',
              () => { state.adding = !state.adding; state.point = ''; update() },
@@ -321,6 +372,7 @@ export function mapView() {
         disabled: !online() || !state.pose || !here(),
         title: 'Robotun şu an durduğu yeri ve yönü nokta yapar',
       }),
+      lidarButton(),
       h('div', { class: 'grow' }),
       button('−', () => zoomCenter(0.8), { kind: 'zoom', 'aria-label': 'Uzaklaştır' }),
       button('+', () => zoomCenter(1.25), { kind: 'zoom', 'aria-label': 'Yakınlaştır' }),

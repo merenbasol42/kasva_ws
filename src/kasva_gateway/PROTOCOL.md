@@ -36,6 +36,9 @@ girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN de
 | `start` | `mission`, `time`, `step` (isteğe bağlı, 0'dan başlar) | |
 | `resume` | `time` | |
 | `stop` | | |
+| `watch` | `sensors`: `scan` ve `camera`'dan istenenler, boş olabilir | |
+| `drive` | `speed` (m/s, geri eksi), `turn` (rad/s, sola artı), `time` | |
+| `lift` | `up`: kaldırmak için `true`, indirmek için `false`; `time` | |
 
 Nokta ve görev komutları cihazda açık olan depoya uygulanır ve hemen diske yazılır.
 `save_mission` görevin bütün adımlarını yazar:
@@ -49,6 +52,13 @@ Nokta ve görev komutları cihazda açık olan depoya uygulanır ve hemen diske 
 `time`, son gelen `robot` iletisindeki değerdir, aynen geri yollanır. Üç saniyeden eskiyse komut
 uygulanmaz: takılan bağlantı düzelince geç ulaşan bir komut robotu beklenmedik anda hareket
 ettirmesin. `stop` her zaman uygulanır.
+
+### Elle kontrol
+
+`drive` ve `lift` görev çalışırken reddedilir. `drive` sürüş boyunca saniyede 10 kez yinelenmeli,
+bırakılınca `speed` ve `turn` 0 gönderilmelidir. Komut yarım saniye kesilirse robot kendisi durur.
+Hız, robotun sınırını (`warehouse.yaml`) aşamaz. `time` burada en çok 1,5 saniye eski olabilir;
+durduran `drive` için hiç bakılmaz. Asansör hareket ederken sürüş komutları uygulanmaz.
 
 ### Yeni depo
 
@@ -70,7 +80,11 @@ yeniden gelir. Her ileti o türün tam halidir, öncekinin yerine geçer.
 | `status` | `connected`: görev yürütücü çalışıyor mu, `state`: `idle`, `running`, `succeeded`, `failed`, `stopped`; `site`, `mission`, `step`, `resume_step`, `round`, `loaded`, `message` |
 | `robot` | `pose`: `{x, y, yaw}`, bilinmiyorsa `null`; `time`: robotun saati (s) |
 | `path` | `points`: `[[x, y], ...]`, rota yoksa boş |
+| `scan` | `points`: `[[x, y], ...]`, lidarın o an gördüğü noktalar. Saniyede 10 kez |
+| `camera` | `jpeg` (base64). Saniyede en çok 15 kez |
 | `notice` | `message`: kullanıcıya gösterilecek hata |
+
+`scan` ve `camera` yalnızca `watch` ile isteyen cihaza gönderilir; her bağlantıda yeniden istenir.
 
 `missions` içindeki her görev `{name, loop, steps, issue, ready}` biçimindedir. `ready` false ise
 görev başlatılamaz. Adımlarda `action`, `point`, `seconds` yanında denetimin bulduğu sorun

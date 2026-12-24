@@ -1,6 +1,7 @@
 """Cihazların bağlandığı WebSocket sunucusu. İletiler PROTOCOL.md içinde anlatılır."""
 
 import asyncio
+import base64
 import hmac
 import itertools
 import json
@@ -20,6 +21,8 @@ LOGIN_TIMEOUT = 60.0    # s, PIN girmeyen bağlantı kapatılır
 MAX_FAILURES = 5        # bir adresten dakikada en çok bu kadar yanlış PIN
 HEARTBEAT = 1.0         # s, konum değişmese de bu aralıkla gönderilir
 MAX_AGE = 3.0           # s, robotu bundan eski bilgiyle hareket ettiren komut reddedilir
+MAX_DRIVE_AGE = 1.5     # s, elle sürüşte; HEARTBEAT'ten uzun olmalı
+SENSORS = {'scan', 'camera'}    # yalnızca isteyen cihaza gönderilenler
 STATES = {
     MissionStatus.IDLE: 'idle', MissionStatus.RUNNING: 'running',
     MissionStatus.SUCCEEDED: 'succeeded', MissionStatus.FAILED: 'failed',
@@ -80,6 +83,12 @@ class Gateway:
             self.set_path([[round(p.pose.position.x, 2), round(p.pose.position.y, 2)]
                            for p in msg.poses[::3] + msg.poses[-1:]])
 
+    def on_scan(self, points):
+        self.broadcast('scan', {'points': points})
+
+    def on_camera(self, picture):
+        self.broadcast('camera', {'jpeg': base64.b64encode(picture).decode('ascii')})
+
     def set_path(self, path):
         if path != self.path:
             self.path = path
@@ -116,7 +125,17 @@ class Gateway:
     def broadcast(self, kind, data):
         message = encode(kind, data)
         for client in self.clients:
-            client.send(kind, message)
+            if kind not in SENSORS or kind in client.watching:
+                client.send(kind, message)
+
+    def update_sensors(self):
+        """Robotta, bağlı cihazlardan en az birinin baktığı algılayıcıları açık tutar."""
+        self.link.watch(set().union(*(client.watching for client in self.clients)))
+
+    def leave(self, client):
+        self.clients.discard(client)
+        if client.watching:
+            self.update_sensors()
 
     def refresh(self, site=None):
         """Depoyu, onu açmış cihazlara yeniden gönderir. site verilmezse her depo için."""
@@ -174,21 +193,46 @@ class Gateway:
         client.send('site', view)
 
     @staticmethod
-    def check_age(command):
+    def check_age(command, limit):
         """
         Robotu hareket ettirecek komut taze mi.
 
         Takılan bağlantı düzelince eski komutlar topluca gelebilir; kullanıcı çoktan
         vazgeçmişken robot yola çıkmasın. Cihaz, robottan aldığı son zamanı geri yollar.
         """
-        if not 0 <= time.monotonic() - number(command, 'time') + 0.01 <= MAX_AGE:
+        if not 0 <= time.monotonic() - number(command, 'time') + 0.01 <= limit:
             raise SiteError('Komut robota geç ulaştı, uygulanmadı. Yeniden deneyin')
+
+    def check_manual(self):
+        if not self.status['connected']:
+            raise SiteError('Görev yürütücü çalışmıyor')
+        if self.status['state'] == 'running':
+            raise SiteError('Görev çalışırken elle sürülemez, önce durdurun')
 
     async def run(self, client, command):
         """Komutu uygular, sonucunu verir. Kullanıcıya gösterilecek hata SiteError'dır."""
         op = command.get('op')
         if op == 'open_site':
             self.open_site(client, text(command, 'site'))
+        elif op == 'watch':
+            sensors = command.get('sensors')
+            if not isinstance(sensors, list) or any(s not in list(SENSORS) for s in sensors):
+                raise SiteError("'sensors' yalnızca scan ve camera içerebilir")
+            client.watching = set(sensors)
+            self.update_sensors()
+        elif op == 'drive':
+            speed, turn = number(command, 'speed'), number(command, 'turn')
+            if speed or turn:       # durdurmak için hiçbir zaman geç değildir
+                self.check_age(command, MAX_DRIVE_AGE)
+                self.check_manual()
+            self.link.drive(speed, turn)
+        elif op == 'lift':
+            up = command.get('up')
+            if type(up) is not bool:
+                raise SiteError("'up' true ya da false olmalı")
+            self.check_age(command, MAX_AGE)
+            async with self.robot_lock:
+                await self.link.lift(up)
         elif op == 'stop':
             async with self.robot_lock:
                 await self.link.stop()
@@ -196,12 +240,12 @@ class Gateway:
             step = command.get('step', 0)
             if type(step) is not int or not 0 <= step < 2 ** 31:
                 raise SiteError("'step' sıfır ya da pozitif tam sayı olmalı")
-            self.check_age(command)
+            self.check_age(command, MAX_AGE)
             mission, site = text(command, 'mission'), client.site
             async with self.robot_lock:
                 await self.link.start(site, mission, step)
         elif op == 'resume':
-            self.check_age(command)
+            self.check_age(command, MAX_AGE)
             async with self.robot_lock:
                 if self.status['resume_step'] < 0:
                     raise SiteError('Yarıda kalan görev yok')
@@ -229,6 +273,7 @@ class Client(WebSocketHandler):
     def initialize(self, gateway):
         self.gateway = gateway
         self.site = ''          # cihazda açık olan depo
+        self.watching = set()   # cihazın baktığı algılayıcılar
         self.outbox = {}        # tür -> en yeni ileti
         self.waiting = asyncio.Event()
         self.reply_ids = itertools.count()
@@ -241,7 +286,7 @@ class Client(WebSocketHandler):
 
     def on_close(self):
         self.login_timer.cancel()
-        self.gateway.clients.discard(self)
+        self.gateway.leave(self)
         self.waiting.set()
 
     def launch(self, coroutine):

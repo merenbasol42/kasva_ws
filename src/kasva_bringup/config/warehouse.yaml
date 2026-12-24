@@ -7,6 +7,11 @@ mission_runner:
     nav_attempts: 3            # Nav2 bu kadar kez gidemezse görev durur
     data_timeout: 0.5          # s, sensör verisi kesilirse dur
 
+    # Elle kontrol (arayüzdeki Teleoperasyon sayfası)
+    manual_speed: 0.5          # m/s, daha hızlı komutlar buna indirilir
+    manual_turn: 1.0           # rad/s
+    manual_timeout: 0.5        # s, sürüş komutu kesilirse dur
+
     # Nav2'ye bildirilen robot sınırı: x1, y1, x2, y2, ... (m). Yüksüz olan
     # nav2.yaml içindekiyle aynı, yüklü olan rafın genişliğini de kapsar.
     footprint: [0.41, 0.05, 0.37, 0.185, 0.28, 0.275, -0.28, 0.275, -0.37, 0.185,
