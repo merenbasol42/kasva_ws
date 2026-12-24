@@ -10,8 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from kasva_control.missions import (
-    ACTIONS, check, free_name, list_sites, Mission, Point, POINT_ACTIONS, read_yaml, Site,
-    SiteError, Step, write_yaml)
+    ACTIONS, check, clean_name, free_name, list_sites, Mission, Point, POINT_ACTIONS, read_yaml,
+    Site, SiteError, Step, write_yaml)
 
 from .site_map import SiteMap
 
@@ -158,8 +158,10 @@ class Library:
 
     # Düzenleme komutları
 
+    # Yeni ad, cihazın dilindeki 'name' ile başlar: Nokta 1, Point 1
+
     def add_point(self, site, command):
-        name = free_name('Nokta', site.points)
+        name = free_name(clean_name(text({'name': 'Nokta', **command}, 'name')), site.points)
         site.set_point(name, read_point(command))
         return name
 
@@ -173,8 +175,9 @@ class Library:
     def delete_point(self, site, command):
         site.delete_point(existing_point(site, text(command, 'name')))
 
-    def create_mission(self, site, _):
-        name = free_name('Görev', site.mission_names())
+    def create_mission(self, site, command):
+        name = free_name(
+            clean_name(text({'name': 'Görev', **command}, 'name')), site.mission_names())
         site.save_mission(name, Mission())
         return name
 

@@ -17,6 +17,9 @@ olabilir.
 {"type": "reply", "id": 7, "ok": false, "message": "Kullanıcıya gösterilecek açıklama"}
 ```
 
+Robotun gönderdiği açıklamalar (`message`, `issue`) Türkçedir. Web arayüzü bunları `web/i18n.js`
+içindeki sözlükle çevirir; yeni bir açıklama eklenince karşılığı oraya da yazılmalıdır.
+
 İlk komut `login` olmalıdır; öncesinde başka komut kabul edilmez. PIN'i 60 saniye içinde
 girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN denenebilir.
 
@@ -24,11 +27,11 @@ girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN de
 |---|---|---|
 | `login` | `pin` | `{"protocol": 1}` |
 | `open_site` | `site` | |
-| `add_point` | `x`, `y`, `yaw` | noktanın adı |
+| `add_point` | `x`, `y`, `yaw`, `name` (isteğe bağlı) | noktanın adı |
 | `set_point` | `name`, `x`, `y`, `yaw` | |
 | `rename_point` | `name`, `new_name` | düzeltilmiş ad |
 | `delete_point` | `name` | |
-| `create_mission` | | görevin adı |
+| `create_mission` | `name` (isteğe bağlı) | görevin adı |
 | `copy_mission` | `name` | yeni görevin adı |
 | `save_mission` | `name`, `steps`, `loop` | |
 | `rename_mission` | `name`, `new_name` | düzeltilmiş ad |
@@ -41,7 +44,8 @@ girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN de
 | `lift` | `up`: kaldırmak için `true`, indirmek için `false`; `time` | |
 
 Nokta ve görev komutları cihazda açık olan depoya uygulanır ve hemen diske yazılır.
-`save_mission` görevin bütün adımlarını yazar:
+Yeni nokta ve görevin adı, `name` ile onu izleyen ilk boş sayıdan oluşur (`Nokta 1`); `name`
+verilmezse `Nokta` ve `Görev` kullanılır. `save_mission` görevin bütün adımlarını yazar:
 
 ```json
 [{"action": "pick", "point": "A"}, {"action": "wait", "seconds": 5}, {"action": "drop", "point": "B"}]

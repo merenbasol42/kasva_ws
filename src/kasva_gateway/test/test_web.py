@@ -6,12 +6,16 @@ Playwright kurulu değilse atlanır:
     .venv/bin/python -m pytest src/kasva_gateway/test/test_web.py    (kurulumu README.md içinde)
 """
 
+import ast
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 import re
 
-from harness import PIN, scenario
+from harness import PIN, scenario, WEB
+import kasva_control
 from kasva_control.missions import list_sites, Mission, Site, Step
+import kasva_gateway
 from kasva_interfaces.msg import MissionStatus
 import pytest
 
@@ -23,8 +27,9 @@ except ImportError:
 # importorskip değil: ROS'un pytest eklentisi onunla klasördeki bütün testleri atlıyor
 pytestmark = pytest.mark.skipif(async_playwright is None, reason='Playwright kurulu değil')
 
-DESKTOP = {'viewport': {'width': 1280, 'height': 800}}
-PHONE = {'viewport': {'width': 375, 'height': 667}, 'has_touch': True, 'is_mobile': True}
+DESKTOP = {'locale': 'tr-TR', 'viewport': {'width': 1280, 'height': 800}}
+PHONE = {'locale': 'tr-TR', 'viewport': {'width': 375, 'height': 667},
+         'has_touch': True, 'is_mobile': True}
 
 
 @asynccontextmanager
@@ -70,6 +75,15 @@ async def swipe(page, start, end):
                      ('touchMove', end), ('touchEnd', None)):
         points = [{'x': at[0], 'y': at[1]}] if at else []
         await session.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+    # Chrome kaydırmanın hemen ardından gelen dokunuşu tıklama saymaz
+    await asyncio.sleep(0.4)
+
+
+async def clipped_labels(page):
+    """Yazısı sığmayıp kesilen düğmeler; yalnızca simgesi görünenler sayılmaz."""
+    return await page.evaluate(
+        "[...document.querySelectorAll('.button > span')].filter(e => e.clientWidth > 1 && "
+        'e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)')
 
 
 async def saved(page):
@@ -269,6 +283,14 @@ def test_phone_is_used_with_a_finger(sites):
                     "[...document.querySelectorAll('.app *')].filter(e => !e.closest('svg') && "
                     'e.offsetParent && e.getBoundingClientRect().right > innerWidth + 1)'
                     '.map(e => e.className)') == []
+                assert await clipped_labels(page) == []
+
+            # Araç çubuğu tek satırdır, Sığdır haritanın kenarındadır
+            tops = [(await tool.bounding_box())['y']
+                    for tool in await page.locator('.tools > .button').all()]
+            assert len(tops) == 2 and tops[0] == tops[1]
+            fit = await button(page, 'Sığdır').bounding_box()
+            assert fit['x'] + fit['width'] == pytest.approx(PHONE['viewport']['width'] - 8)
 
             a = button(page, 'Nokta: A')
             start = await middle(a.locator('.shape'))
@@ -402,7 +424,55 @@ def test_robot_is_driven_from_the_teleop_page(sites):
     scenario(sites, test)
 
 
-@pytest.mark.parametrize('width, height', [(375, 667), (667, 375), (844, 390)])
+def test_robot_is_driven_with_the_joypad(sites):
+    async def test(robot):
+        driven = robot.runner.driven
+        async with opened(robot) as page, filming(robot):
+            await button(page, 'Teleoperasyon').click()
+            await button(page, 'Joypad’e geç').click()
+            await expect(button(page, 'İleri')).to_have_count(0)
+            stick, knob = page.locator('.joypad'), page.locator('.knob')
+            x, y = await middle(stick)
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + 3, y - 25)        # yarım itilmiş, eli biraz kaymış
+            await until(lambda: driven and driven[-1][0] > 0)
+            assert 0.05 < driven[-1][0] < 0.25 and driven[-1][1] == 0
+            await page.mouse.move(x, y - 300)           # dışına taşsa da en çok seçili hız
+            await until(lambda: driven[-1] == pytest.approx((0.3, 0.0)))
+            await page.mouse.move(x + 200, y)
+            await until(lambda: driven[-1] == pytest.approx((0.0, -0.7)))
+            await page.mouse.move(x - 100, y + 100)
+            await until(lambda: driven[-1][0] < 0 < driven[-1][1])
+            await page.mouse.up()
+            await until(lambda: driven[-1] == (0.0, 0.0))
+            await expect(knob).to_have_attribute('style', 'left: 50%; top: 50%')
+
+            # Görev başlayınca kesilir; basılı kalan parmak sonra da yürütmez
+            await page.mouse.move(x, y - 60)
+            await page.mouse.down()
+            await until(lambda: driven[-1][0] > 0)
+            robot.runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0)
+            await until(lambda: driven[-1] == (0.0, 0.0))
+            robot.runner.report(state=MissionStatus.STOPPED, mission='Taşı')
+            await expect(stick).to_have_attribute('aria-disabled', 'false')
+            await page.mouse.move(x, y - 40)
+            await asyncio.sleep(0.3)
+            assert driven[-1] == (0.0, 0.0)
+            await page.mouse.up()
+
+            await page.keyboard.down('w')               # klavye joypad açıkken de çalışır
+            await until(lambda: driven[-1] == (0.3, 0.0))
+            await page.keyboard.up('w')
+            await page.reload()                         # seçim hatırlanır
+            await button(page, 'Teleoperasyon').click()
+            await expect(stick).to_be_visible()
+            await button(page, 'Düğmelere geç').click()
+            await expect(button(page, 'İleri')).to_be_visible()
+    scenario(sites, test)
+
+
+@pytest.mark.parametrize('width, height', [(360, 640), (375, 667), (667, 375), (844, 390)])
 def test_teleop_fits_a_phone_and_takes_two_fingers(sites, width, height):
     async def test(robot):
         options = {**PHONE, 'viewport': {'width': width, 'height': height}}
@@ -416,6 +486,10 @@ def test_teleop_fits_a_phone_and_takes_two_fingers(sites, width, height):
                          'Orta', 'Lidar'):
                 await expect(button(page, name)).to_be_in_viewport(ratio=1)
                 boxes[name] = await middle(button(page, name))
+            assert await clipped_labels(page) == []
+            await page.get_by_label('Dil').select_option('en')
+            await expect(button(page, 'Medium')).to_be_visible()
+            assert await clipped_labels(page) == []
             assert min((await page.locator('.stage').bounding_box()).values()) >= 0
             assert (await page.locator('.stage').bounding_box())['height'] > 150
 
@@ -431,4 +505,132 @@ def test_teleop_fits_a_phone_and_takes_two_fingers(sites, width, height):
             await until(lambda: (0.3, -0.7) in robot.runner.driven)
             await touch('touchEnd', [])
             await until(lambda: robot.runner.driven[-1] == (0.0, 0.0))
+
+            await button(page, 'Switch to joypad').tap()
+            stick = await page.locator('.joypad').bounding_box()
+            kind = await button(page, 'Switch to buttons').bounding_box()
+            await expect(page.locator('.joypad')).to_be_in_viewport(ratio=1)
+            # Geçiş düğmesi yuvarlağın dışındadır
+            assert (stick['x'] + stick['width'] / 2 - kind['x'] - kind['width']) ** 2 + (
+                stick['y'] + stick['height'] / 2 - kind['y'] - kind['height']) ** 2 > (
+                stick['width'] / 2) ** 2
+            assert (await page.locator('.stage').bounding_box())['height'] > 150
+            x, y = await middle(page.locator('.joypad'))
+            await touch('touchStart', [{'x': x, 'y': y}])
+            await touch('touchMove', [{'x': x, 'y': y - 60}])
+            await until(lambda: robot.runner.driven[-1] == pytest.approx((0.3, 0.0)))
+            await touch('touchEnd', [])
+            await until(lambda: robot.runner.driven[-1] == (0.0, 0.0))
+    scenario(sites, test)
+
+
+def test_language_is_chosen_and_remembered(sites):
+    async def test(robot):
+        async with opened(robot) as page:
+            await page.get_by_label('Dil').select_option('en')
+            await expect(page.locator('.connection')).to_have_text('Connected')
+            await expect(page.locator('html')).to_have_attribute('lang', 'en')
+            await page.reload()
+            await expect(button(page, 'Start: Taşı')).to_be_visible()
+
+            # Yeni adlar da o dilde; ondalık ayırıcı noktadır
+            await button(page, 'New mission').click()
+            await expect(page.get_by_label('Mission name')).to_have_value('Mission 1')
+            await button(page, 'Point: A').click()
+            await expect(page.get_by_label('x, metres')).to_have_value('4.00')
+
+            # Robotun Türkçe iletileri, içindeki adlara dokunulmadan çevrilir
+            robot.runner.report(state=MissionStatus.FAILED, mission='Taşı', resume_step=0,
+                                message='Görev durdu: raf yerinde görünmüyor')
+            await expect(page.locator('.now b')).to_have_text(
+                'Mission stopped: the rack is not in its place')
+            robot.runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0,
+                                message='Nokta: gidiliyor')
+            await expect(page.locator('.now b')).to_have_text('Nokta: driving there')
+
+            await page.get_by_label('Language').select_option('tr')
+            await expect(page.locator('.now b')).to_have_text('Nokta: gidiliyor')
+    scenario(sites, test)
+
+
+def test_first_language_is_the_device_language(sites):
+    async def test(robot):
+        async with opened(robot, {**DESKTOP, 'locale': 'de-DE'}, login=False) as page:
+            await expect(page.get_by_label('Robot PIN')).to_be_visible()
+            await page.get_by_label('Language').select_option('tr')
+            await expect(page.get_by_label('Robotun PIN')).to_be_visible()
+    scenario(sites, test)
+
+
+def messages():
+    """Python kodunun kullanıcıya gösterdiği iletiler; değerlerin yerinde 7 vardır."""
+    def texts(node):
+        if isinstance(node, ast.IfExp):
+            yield from texts(node.body)
+            yield from texts(node.orelse)
+        elif isinstance(node, ast.JoinedStr):
+            yield ''.join(p.value if isinstance(p, ast.Constant) else '7' for p in node.values)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.value
+
+    control, gateway = (Path(p.__file__).parent for p in (kasva_control, kasva_gateway))
+    found = set()
+    for file in (control / 'missions.py', control / 'mission_runner.py', gateway / 'library.py',
+                 gateway / 'ros_link.py', gateway / 'server.py', gateway / 'site_map.py'):
+        for node in ast.walk(ast.parse(file.read_text(encoding='utf-8'))):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, 'id', getattr(node.func, 'attr', ''))
+                values = [k.value for k in node.keywords if k.arg in ('message', 'error')]
+                if name in ('SiteError', 'MissionError', 'Issue', 'report', 'refuse', 'end'):
+                    values += node.args
+            elif isinstance(node, ast.Assign) and any(
+                    'message' in (getattr(t, 'id', ''), getattr(t, 'attr', ''))
+                    for t in node.targets):
+                values = [node.value]
+            else:
+                continue
+            found.update(text for value in values for text in texts(value) if text)
+    return sorted(found)
+
+
+def test_everything_is_translated(sites):
+    async def test(robot):
+        source = ''.join(file.read_text(encoding='utf-8') for file in WEB.glob('*.js'))
+        used = set(re.findall(r"\bt\(\s*'([^']+)'", source))
+        used |= set(re.findall(r"\blabel: '([^']+)'", source))
+        sent = messages()
+        sent += re.findall(r"new Error\('([^']+)'\)", source)
+        sent += re.findall(r"\btoast\('([^']+)'\)", source)
+        assert len(used) > 80 and len(sent) > 60
+        async with opened(robot, {**DESKTOP, 'locale': 'en-US'}, login=False) as page:
+            # Bunlar iki dilde de aynıdır
+            assert await page.evaluate(
+                "used => import('./i18n.js').then(({ t }) => used.filter(x => t(x) === x))",
+                sorted(used)) == ['Joypad', 'Lidar']
+            assert await page.evaluate(
+                "sent => import('./i18n.js').then(({ translate }) =>"
+                ' sent.filter(x => translate(x) === x))', sent) == []
+    scenario(sites, test)
+
+
+def test_dark_mode_is_chosen_and_remembered(sites):
+    async def test(robot):
+        async with opened(robot) as page:
+            root, image = page.locator('html'), page.locator('.map image')
+            await expect(root).to_have_attribute('data-theme', 'light')
+            day = await image.get_attribute('href')
+            await page.emulate_media(color_scheme='dark')       # seçilene kadar cihaz izlenir
+            await expect(root).to_have_attribute('data-theme', 'dark')
+            await expect(image).not_to_have_attribute('href', day)
+            await button(page, 'Açık moda geç').click()
+            await expect(root).to_have_attribute('data-theme', 'light')
+            await expect(image).to_have_attribute('href', day)
+            await page.reload()
+            await expect(root).to_have_attribute('data-theme', 'light')
+            await button(page, 'Koyu moda geç').click()
+            await page.emulate_media(color_scheme='light')      # seçim cihazdan önce gelir
+            await page.reload()
+            await expect(root).to_have_attribute('data-theme', 'dark')
+            assert await page.evaluate('getComputedStyle(document.body).backgroundColor') == (
+                'rgb(24, 32, 40)')
     scenario(sites, test)

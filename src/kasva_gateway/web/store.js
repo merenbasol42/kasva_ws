@@ -1,5 +1,6 @@
 // Ekranın gösterdiği her şey ve onu değiştiren komutlar.
 
+import { t } from './i18n.js'
 import { Link } from './link.js'
 
 export const state = {
@@ -205,7 +206,7 @@ async function edit(op, fields, { now, done } = {}) {
 const showMission = name => { state.mission = name }
 const showPoint = name => { state.point = name }
 
-export const createMission = () => edit('create_mission', {}, { done: showMission })
+export const createMission = () => edit('create_mission', { name: t('Görev') }, { done: showMission })
 export const copyMission = name => edit('copy_mission', { name }, { done: showMission })
 export const deleteMission = name => edit('delete_mission', { name })
 export const renameMission = (name, new_name) =>
@@ -220,7 +221,9 @@ export function changeMission(change) {
   edit('save_mission', { name: mission.name, loop: mission.loop, steps })
 }
 
-export const addPoint = ({ x, y, yaw }) => edit('add_point', { x, y, yaw }, { done: showPoint })
+export const addPoint = ({ x, y, yaw }) => edit('add_point', { x, y, yaw, name: t('Nokta') }, {
+  done: showPoint,
+})
 export const deletePoint = name => edit('delete_point', { name })
 export const renamePoint = (name, new_name) =>
   edit('rename_point', { name, new_name }, { done: showPoint })

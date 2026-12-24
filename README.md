@@ -60,6 +60,9 @@ Adresi tarayıcıda açıp PIN'i girin (aynı bilgisayarda `http://localhost:808
 Her değişiklik hemen kaydedilir. Görevi arayüz değil `mission_runner` düğümü yürütür;
 sayfa kapansa da görev sürer.
 
+Dil (Türkçe, İngilizce) ve açık/koyu mod sağ üstten, giriş ekranında da seçilir; seçim o cihazda
+hatırlanır. Seçilene kadar cihazın ayarları kullanılır, dili bu ikisinden biri değilse İngilizce açılır.
+
 Arayüzsüz kullanım:
 
 ```bash
@@ -77,6 +80,8 @@ köşede harita vardır.
 
 - Yön düğmeleri basılı tutuldukça robot gider, bırakılınca durur. İki yön birlikte
   basılırsa kavis çizer. Klavyede ok tuşları ya da W A S D kullanılır.
+- Yön düğmelerinin köşesindeki düğme onları joypad'e çevirir, yeniden basınca geri döner. Kol ne
+  kadar itilirse robot o kadar hızlı gider; **Yavaş**, **Orta**, **Hızlı** en yüksek hızı belirler.
 - **Yükü kaldır** ve **Yükü indir** asansörü sonuna kadar götürür. Asansör hareket ederken
   robot sürülmez.
 - Görev çalışırken elle kontrol kapalıdır; aynı sayfadan görevi durdurabilirsiniz.
