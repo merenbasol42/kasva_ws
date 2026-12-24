@@ -1,0 +1,7 @@
+string site           # boşsa robotun bulunduğu depo
+string mission
+int32 start_step      # ilk turda başlanacak adım, 0'dan başlar
+bool loop             # true: görevdeki ayar kapalı olsa da döngüde çalıştır
+---
+bool success
+string message

@@ -1,0 +1,9 @@
+map: harita.yaml
+simulation:
+  world: warehouse
+  racks:
+  - [9.3, 2.6, 0.0]
+points:
+  Yeşil alan: {x: 9.3, y: 2.6, yaw: 0.0}
+  Mavi alan: {x: 1.0, y: -2.6, yaw: 3.1416}
+  Başlangıç: {x: 0.0, y: 0.0, yaw: 0.0}

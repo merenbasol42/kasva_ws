@@ -1,21 +1,25 @@
-"""Yük rafını bir yerden alıp başka bir yere bırakan düğüm. Yolu Nav2 ile gider."""
+"""Kayıtlı görevleri yürüten düğüm: noktaya gider, yük rafını alır ve bırakır."""
 
 import math
 
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import Point32, Polygon, PoseStamped, Twist
+from kasva_interfaces.msg import MissionStatus
+from kasva_interfaces.srv import StartMission
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
 import numpy as np
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, LaserScan
 from std_msgs.msg import Float64
+from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .heading_planner import inverse_transform, scan_to_points, transform
+from .missions import check, Site, SiteError
 from .node_runner import run
 from .rack import compose, fit_rack, is_blocked, LEG_RADIUS, line_command, push_back
 
@@ -28,19 +32,20 @@ def yaw_of(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
-class LoadCarrier(Node):
+class MissionRunner(Node):
     """
-    Görevi adım adım yürütür.
+    Görevi adım adım yürütür. Yolu Nav2 ile gider, rafın altına kendisi girer.
 
     Adımlar üreteçtir (generator): her yield'de zamanlayıcının bir sonraki
     çağrısı beklenir, bu sırada düğüm konuları dinlemeye devam eder.
     """
 
     def __init__(self):
-        super().__init__('load_carrier')
-        self.pickup = self.declare_station('pickup', [9.3, 2.6, 0.0])
-        self.dropoff = self.declare_station('dropoff', [1.0, -2.6, math.pi])
-        self.loop = self.declare_parameter('loop', False).value
+        super().__init__('mission_runner')
+        self.sites_dir = self.declare_parameter('sites_dir', '').value
+        self.site_name = self.declare_parameter('site', '').value
+        autostart = self.declare_parameter('mission', '').value
+        autostart_loop = self.declare_parameter('loop', False).value
         self.approach = self.declare_parameter('approach_distance', 1.5).value
         self.dock_speed = self.declare_parameter('dock_speed', 0.2).value
         self.lift_height = self.declare_parameter('lift_height', 0.12).value
@@ -50,13 +55,21 @@ class LoadCarrier(Node):
         self.loaded_footprint = self.declare_footprint('loaded_footprint')
 
         self.loaded = False
+        self.dock = None            # altına girilen rafın yeri (odom), çıkınca None
         self.pose = None            # (x, y, yaw), odom çerçevesinde
         self.odom_time = None
         self.points = None          # engeller, base_footprint çerçevesinde
         self.leg_points = None      # aynı noktalar, ayağın merkezine itilmiş
         self.scan_time = None
         self.lift = None            # m, asansörün yüksekliği
-        self.goal_handle = None
+        self.goal_handle = None     # süren Nav2 hedefi
+        self.sending = None         # yanıtı beklenen Nav2 hedefi
+        self.lift_checked = False
+        self.mission = None         # çalışan görevin üreteci
+        self.steps = []
+        self.looping = False
+        self.status = MissionStatus(site=self.site_name, step=-1, resume_step=-1,
+                                    message='Görev bekleniyor')
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -70,16 +83,20 @@ class LoadCarrier(Node):
             LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(JointState, 'joint_states', self.on_joints, 10)
-        self.mission = self.run_mission()
+        self.status_pub = self.create_publisher(
+            MissionStatus, 'mission/status',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_service(StartMission, 'mission/start', self.on_start)
+        self.create_service(Trigger, 'mission/stop', self.on_stop)
+        self.publish_status()
         self.create_timer(0.05, self.update)
         # Nav2 geç açılsa ya da yeniden başlasa da güncel sınırı alsın
         self.create_timer(1.0, self.publish_footprint)
-
-    def declare_station(self, name, default):
-        value = self.declare_parameter(name, default).value
-        if len(value) != 3:
-            raise ValueError(f'{name} [x, y, yaw] biçiminde olmalı')
-        return tuple(value)
+        if autostart:
+            try:
+                self.start(autostart, 0, autostart_loop)
+            except SiteError as error:
+                self.report(str(error), MissionStatus.FAILED)
 
     def declare_footprint(self, name):
         value = self.declare_parameter(name, [0.41, 0.28, -0.41, 0.28, -0.41, -0.28,
@@ -108,6 +125,11 @@ class LoadCarrier(Node):
     def on_joints(self, msg):
         if 'lift_joint' in msg.name:
             self.lift = msg.position[msg.name.index('lift_joint')]
+            if not self.lift_checked:
+                # Düğüm yük varken yeniden açıldıysa asansör yukarıdadır
+                self.lift_checked = True
+                if self.lift > self.lift_height / 2:
+                    self.set_loaded(True)
 
     def lookup(self, target, source):
         try:
@@ -115,6 +137,67 @@ class LoadCarrier(Node):
         except TransformException:
             return None
         return tf.translation.x, tf.translation.y, yaw_of(tf.rotation)
+
+    # Dışarıya açık komutlar
+
+    def on_start(self, request, response):
+        try:
+            if request.site and request.site != self.site_name:
+                raise SiteError(f"Robot '{request.site}' deposunda değil, "
+                                f"'{self.site_name}' deposunda")
+            self.start(request.mission, request.start_step, request.loop)
+            response.success = True
+            response.message = 'Görev başladı'
+        except SiteError as error:
+            response.message = str(error)
+            self.get_logger().warning(f'Görev başlatılamadı: {error}')
+        return response
+
+    def on_stop(self, _, response):
+        response.success = self.mission is not None
+        response.message = 'Görev durduruldu' if response.success else 'Çalışan görev yok'
+        if response.success:
+            self.end(MissionStatus.STOPPED, 'Görev durduruldu')
+        return response
+
+    def start(self, name, first, loop):
+        """Görevi dosyadan okuyup başlatır. Sonraki düzenlemeler çalışanı etkilemez."""
+        if self.mission is not None:
+            raise SiteError(f"'{self.status.mission}' görevi çalışıyor, önce durdurun")
+        site = Site(self.sites_dir, self.site_name)
+        mission = site.load_mission(name)
+        loop = loop or mission.loop
+        for issue in check(mission, site.points, self.loaded, first, loop):
+            if issue.blocking:
+                where = f'{issue.step + 1}. adım: ' if issue.step >= 0 else ''
+                raise SiteError(where + issue.message)
+        self.steps, self.looping = mission.steps, loop
+        self.status.mission = name
+        self.status.round = 1
+        self.status.step = first
+        self.status.resume_step = -1
+        self.mission = self.run_mission(site.points, first, loop)
+        self.report('Başlıyor', MissionStatus.RUNNING)
+
+    def end(self, state, message):
+        """Görevi bitirir; yarıda kaldıysa nereden devam edileceğini saklar."""
+        self.stop()
+        if self.mission is not None:
+            self.mission.close()
+            self.mission = None
+        step = self.status.step
+        if state == MissionStatus.SUCCEEDED:
+            self.status.resume_step = -1
+        else:
+            # Raf alındıktan ya da bırakıldıktan sonra kesildiyse o adım bitmiştir
+            action = self.steps[step].action
+            done = (action == 'pick' and self.loaded) or (action == 'drop' and not self.loaded)
+            resume = step + 1 if done else step
+            if resume == len(self.steps):
+                resume = 0 if self.looping else -1
+            self.status.resume_step = resume
+        self.status.step = -1
+        self.report(message, state)
 
     # Görev
 
@@ -124,51 +207,73 @@ class LoadCarrier(Node):
         try:
             next(self.mission)
         except StopIteration:
-            self.mission = None
+            self.end(MissionStatus.SUCCEEDED, 'Görev tamamlandı')
         except MissionError as error:
-            self.stop()
-            self.mission = None
-            self.get_logger().error(f'Görev durdu: {error}')
+            self.end(MissionStatus.FAILED, f'Görev durdu: {error}')
 
-    def run_mission(self):
-        self.get_logger().info('Konum ve sensör verisi bekleniyor')
+    def run_mission(self, points, first, loop):
+        self.report('Konum ve sensör verisi bekleniyor')
         while (self.pose is None or self.points is None or self.lift is None
                or self.lookup('map', 'odom') is None
                or not self.navigator.server_is_ready()):
             yield
-        source, target = self.pickup, self.dropoff
+        yield from self.leave_dock()
         while True:
-            yield from self.pick_up(source)
-            yield from self.put_down(target)
-            if not self.loop:
-                break
-            source, target = target, source
-        self.get_logger().info('Görev tamamlandı')
+            for index in range(first, len(self.steps)):
+                step = self.steps[index]
+                self.status.step = index
+                if step.action == 'wait':
+                    self.report(f'{step.seconds:g} saniye bekleniyor')
+                    yield from self.wait(step.seconds)
+                    continue
+                point = points[step.point]
+                station = (point.x, point.y, point.yaw)
+                if step.action == 'go':
+                    self.report(f'{step.point}: gidiliyor')
+                    yield from self.navigate(station)
+                elif step.action == 'pick':
+                    yield from self.pick_up(step.point, station)
+                else:
+                    yield from self.put_down(step.point, station)
+            if not loop:
+                return
+            first = 0
+            self.status.round += 1
 
-    def pick_up(self, station):
+    def leave_dock(self):
+        """Önceki görev rafın altında kesildiyse önce oradan çıkar."""
+        if self.dock is None:
+            return
+        if math.dist(self.pose[:2], self.dock[:2]) > self.approach + 0.3:
+            self.dock = None    # robot bu arada elle uzaklaştırılmış
+            return
+        self.report('Önce rafın altından çıkılıyor')
+        # Yarım kalkmış raf ayaklarını sürüklemesin
+        yield from self.move_lift(self.lift_height if self.loaded else 0.0)
+        yield from self.back_out(self.dock)
+
+    def pick_up(self, name, station):
+        self.report(f'{name}: rafın önüne gidiliyor')
         yield from self.move_lift(0.0)
-        self.get_logger().info('Yükün önüne gidiliyor')
-        yield from self.navigate(station)
+        yield from self.navigate(station, self.approach)
         rack = yield from self.find_rack(station)
-        self.get_logger().info('Raf bulundu, altına giriliyor')
+        self.report(f'{name}: rafın altına giriliyor')
         yield from self.drive_to(rack)
+        self.report(f'{name}: raf kaldırılıyor')
+        self.set_loaded(True)
         yield from self.move_lift(self.lift_height)
-        self.loaded = True
-        self.publish_footprint()
-        self.get_logger().info('Yük alındı')
         yield from self.back_out(rack)
 
-    def put_down(self, station):
-        self.get_logger().info('Yük bırakma yerine götürülüyor')
-        yield from self.navigate(station)
+    def put_down(self, name, station):
+        self.report(f'{name}: raf götürülüyor')
+        yield from self.navigate(station, self.approach)
         yield from self.wait(0.5)
         target = self.to_odom(station)
+        self.report(f'{name}: raf yerine konuyor')
         yield from self.drive_to(target)
         yield from self.move_lift(0.0)
-        self.get_logger().info('Yük bırakıldı')
+        self.set_loaded(False)
         yield from self.back_out(target)
-        self.loaded = False
-        self.publish_footprint()
 
     # Adımlar
 
@@ -177,9 +282,9 @@ class LoadCarrier(Node):
         while self.age(start) < seconds:
             yield
 
-    def navigate(self, station):
-        """Nav2 ile istasyonun approach_distance kadar önüne gider."""
-        x, y, yaw = compose(station, (-self.approach, 0.0, 0.0))
+    def navigate(self, station, distance=0.0):
+        """Nav2 ile istasyonun distance kadar önüne gider."""
+        x, y, yaw = compose(station, (-distance, 0.0, 0.0))
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
         goal.pose.header.frame_id = 'map'
@@ -188,10 +293,10 @@ class LoadCarrier(Node):
         goal.pose.pose.orientation.w = math.cos(yaw / 2)
         failures = 0
         while failures < self.nav_attempts:
-            sending = self.navigator.send_goal_async(goal)
-            while not sending.done():
+            self.sending = self.navigator.send_goal_async(goal)
+            while not self.sending.done():
                 yield
-            handle = sending.result()
+            handle, self.sending = self.sending.result(), None
             if not handle.accepted:
                 # Nav2 henüz etkinleşmedi
                 yield from self.wait(1.0)
@@ -226,7 +331,9 @@ class LoadCarrier(Node):
     def drive_to(self, target):
         """Lidarla önünü kollayarak düz bir çizgide target'a (odom) gider."""
         half_width = 0.45 if self.loaded else 0.30
+        message = self.status.message
         blocked = False
+        self.dock = target
         while True:
             if self.data_is_old():
                 self.stop()
@@ -238,8 +345,8 @@ class LoadCarrier(Node):
             was_blocked, blocked = blocked, is_blocked(self.points, half_width, 0.32, 0.65)
             if blocked:
                 speed = turn = 0.0
-                if not was_blocked:
-                    self.get_logger().warning('Yanaşma yolunda engel var, bekleniyor')
+            if blocked != was_blocked:
+                self.report('Yanaşma yolunda engel var, bekleniyor' if blocked else message)
             self.drive(speed, turn)
             yield
         self.stop()
@@ -260,6 +367,7 @@ class LoadCarrier(Node):
             self.drive(speed, turn)
             yield
         self.stop()
+        self.dock = None
         yield from self.wait(0.5)
 
     def move_lift(self, height):
@@ -272,6 +380,26 @@ class LoadCarrier(Node):
         yield from self.wait(0.5)
 
     # Yardımcılar
+
+    def report(self, message, state=None):
+        """Durumu yayınlar ve günlüğe yazar."""
+        if state is not None:
+            self.status.state = state
+        self.status.message = message
+        self.publish_status()
+        if self.status.state == MissionStatus.FAILED:
+            self.get_logger().error(message)
+        else:
+            self.get_logger().info(message)
+
+    def publish_status(self):
+        self.status.loaded = self.loaded
+        self.status_pub.publish(self.status)
+
+    def set_loaded(self, loaded):
+        self.loaded = loaded
+        self.publish_footprint()
+        self.publish_status()
 
     def to_odom(self, station):
         """Haritadaki konumu, konum düzeltmelerinin sıçratmadığı odom'a çevirir."""
@@ -299,6 +427,11 @@ class LoadCarrier(Node):
         self.cmd_pub.publish(msg)
 
     def stop(self):
+        if self.sending is not None:
+            # Hedef yolda: kabul edilirse hemen iptal et, yoksa robot yine de gider
+            self.sending.add_done_callback(
+                lambda future: future.result().accepted and future.result().cancel_goal_async())
+            self.sending = None
         if self.goal_handle is not None:
             self.goal_handle.cancel_goal_async()
             self.goal_handle = None
@@ -306,7 +439,7 @@ class LoadCarrier(Node):
 
 
 def main():
-    run(LoadCarrier)
+    run(MissionRunner)
 
 
 if __name__ == '__main__':

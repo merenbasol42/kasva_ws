@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deponun Nav2 haritasını (maps/depo.pgm, depo.yaml) dünya dosyasından üretir.
+Deponun Nav2 haritasını (sites/depo/harita.pgm, harita.yaml) dünya dosyasından üretir.
 
 SLAM haritası bir derece kadar yatık çıkabiliyor, bu da rafın bırakıldığı yeri
 kaydırıyor. Dünya zaten bilindiği için harita doğrudan çizilir. Dünyadaki duvar, raf ya da
@@ -17,7 +17,7 @@ import numpy as np
 
 SRC = Path(__file__).resolve().parents[2]
 WORLD = SRC / 'kasva_gazebo' / 'worlds' / 'warehouse.sdf'
-MAP = SRC / 'kasva_bringup' / 'maps' / 'depo'
+MAP = SRC / 'kasva_bringup' / 'sites' / 'depo' / 'harita'
 RESOLUTION = 0.05       # m
 LIDAR_HEIGHT = 0.135    # m, haritaya yalnızca lidarın gördüğü yükseklik girer
 FREE, OCCUPIED = 254, 0

@@ -1,0 +1,5 @@
+loop: false
+steps:
+- {action: pick, point: Yeşil alan}
+- {action: drop, point: Mavi alan}
+- {action: go, point: Başlangıç}

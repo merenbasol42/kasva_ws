@@ -3,8 +3,8 @@
 Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
 Robotun üstünde yük asansörü, önündeki yarıkta 180 derece gören bir lidar vardır.
 Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider,
-SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar. Depoda bir yük
-rafının altına girip onu kaldırır ve başka bir yere bırakır.
+SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar. Depoda yük
+raflarını taşır; görevler bir arayüzde hazırlanıp kaydedilir ve oynatılır.
 
 ## Kurulum
 
@@ -16,6 +16,12 @@ source /opt/ros/jazzy/setup.bash
 sudo apt update
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install
+```
+
+Arayüz PySide6 kullanır. `rosdep` onu kuramazsa:
+
+```bash
+pip install --user --break-system-packages PySide6
 ```
 
 Her yeni terminalde:
@@ -36,19 +42,52 @@ ros2 launch kasva_bringup line_follow.launch.py track:=curvy
 
 Pistler: `oval` (kolay, varsayılan), `curvy` (sağlı sollu viraj), `eight` (kendini kesen sekiz).
 
-### Depo: yük taşıma
+### Depo: görev hazırlama ve oynatma
 
 ```bash
 ros2 launch kasva_bringup warehouse.launch.py
 ```
 
-Robot yeşil alandaki rafın önüne gider, ayaklarını lidarla bulup altına girer, asansörle
-kaldırır, mavi alana götürüp bırakır. `loop:=true` verirseniz rafı iki alan arasında
-sürekli taşır. Rafı tutan özel bir Gazebo eklentisi yoktur; raf asansörün üstünde
-kendi ağırlığı ve sürtünmeyle durur.
+Gazebo'nun yanında görev arayüzü açılır:
 
-Alma ve bırakma yerleri `src/kasva_bringup/config/warehouse.yaml` içindeki `pickup` ve
-`dropoff` değerleridir. Yerdeki boyalı alanlar ise `warehouse.sdf` içindedir.
+1. **Nokta ekle**'ye basın, haritada yere basıp robotun gireceği yöne sürükleyin.
+   Noktalar sonradan sürüklenebilir, döndürülebilir, adları değiştirilebilir.
+2. **Yeni görev**'e basıp adımları ekleyin: *Yük al*, *Yük bırak*, *Git*, *Bekle*.
+   Yük al ve Yük bırak noktaya kendisi gider.
+3. **Başlat**'a basın. **Durdur** robotu olduğu yerde durdurur; görev sonra kaldığı
+   adımdan sürdürülebilir.
+
+Her değişiklik hemen kaydedilir. Görevi arayüz değil `mission_runner` düğümü yürütür;
+pencere kapansa da görev sürer. Pencereyi yeniden açmak için:
+
+```bash
+ros2 launch kasva_bringup gui.launch.py
+```
+
+Arayüzsüz kullanım:
+
+```bash
+ros2 launch kasva_bringup warehouse.launch.py gui:=false mission:="Git gel"
+ros2 service call /mission/start kasva_interfaces/srv/StartMission "{mission: Git gel}"
+ros2 service call /mission/stop std_srvs/srv/Trigger
+```
+
+Rafı tutan özel bir Gazebo eklentisi yoktur; raf asansörün üstünde kendi ağırlığı ve
+sürtünmeyle durur.
+
+#### Depo dosyaları
+
+Her depo `src/kasva_bringup/sites/` altında bir klasördür: haritası, `site.yaml` içinde
+noktaları ve `missions/` içinde görevleri. Arayüzdeki **Yeni depo**, `map_saver` ile
+kaydedilmiş bir haritadan yeni klasör açar. Robotu o depoda başlatmak için `site:=ad` verin;
+Gazebo dünyası `site.yaml` içindeki `simulation` bölümünden ya da `world:=` ile seçilir:
+
+```yaml
+simulation:
+  world: warehouse          # kasva_gazebo/worlds içindeki dünya
+  racks:
+  - [9.3, 2.6, 0.0]         # başlangıçta konacak raflar: x, y, yaw
+```
 
 ### Engelden kaçma
 
@@ -111,7 +150,7 @@ ros2 launch kasva_description display.launch.py
 | Seçenek | Varsayılan | Anlamı |
 |---|---|---|
 | `headless:=true` | `false` | Gazebo penceresini açmaz |
-| `rviz:=false` | `true` | RViz'i açmaz |
+| `rviz:=false` | `true` (depoda `false`) | RViz'i açmaz |
 
 ## Paketler
 
@@ -119,7 +158,9 @@ ros2 launch kasva_description display.launch.py
 |---|---|
 | `kasva_description` | Robotun URDF modeli, sensörleri ve Gazebo eklentileri |
 | `kasva_gazebo` | Dünyalar, pistler, ROS-Gazebo köprü ayarı |
-| `kasva_control` | `line_follower`, `obstacle_avoider` ve `load_carrier` düğümleri |
+| `kasva_control` | `line_follower`, `obstacle_avoider` ve `mission_runner` düğümleri |
+| `kasva_gui` | Görev arayüzü (PySide6, QML) |
+| `kasva_interfaces` | Görev mesajı ve servisi |
 | `kasva_bringup` | Launch dosyaları, düğüm ayarları, RViz düzeni |
 
 ## Konular
@@ -135,6 +176,7 @@ ros2 launch kasva_description display.launch.py
 | `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
 | `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` (`odom` çerçevesinde) veya Nav2 hedefi |
 | `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita |
+| `/mission/status` | `kasva_interfaces/MissionStatus` | görevin durumu ve çalışan adım |
 | `/plan` | `nav_msgs/Path` | Nav2'nin rotası |
 
 ## Ayarlar
@@ -150,7 +192,7 @@ betiğiyle üretilir. Değiştirmek için betiği düzenleyip çalıştırın, s
 blender -b -P src/kasva_description/scripts/build_meshes.py
 ```
 
-Deponun haritası (`maps/depo.yaml`) SLAM ile değil, dünya dosyasından üretilir.
+Hazır deponun haritası (`sites/depo/harita.yaml`) SLAM ile değil, dünya dosyasından üretilir.
 `warehouse.sdf` içindeki duvar, raf ya da engelleri değiştirirseniz yeniden üretin:
 
 ```bash
@@ -173,7 +215,7 @@ yeniden derleyin.
 ## Testler
 
 ```bash
-colcon test --packages-select kasva_control
+colcon test --packages-select kasva_control kasva_gui
 colcon test-result --verbose
 ```
 
@@ -184,6 +226,8 @@ colcon test-result --verbose
 - `obstacle_avoid.launch.py` yalnızca yakın çevreyi bilir, harita tutmaz. U biçimli
   çıkmazlarda takılabilir; 30 saniye yaklaşamazsa hedefi atlar.
   Böyle yerlerde `navigate.launch.py` kullanın.
+- Arayüz tek robot ve tek raf tipi içindir. Rafların yerini takip etmez: "Yük al" adımı
+  noktada raf bulamazsa görev durur.
 - Depoda raf hedefin yaklaşık 10 cm yakınına bırakılır; hata AMCL'nin konum hatasıdır.
   Robot rafın altından geri geri çıkar ve bu sırada arkasını görmez.
 - `obstacle_avoid.launch.py` içinde konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.

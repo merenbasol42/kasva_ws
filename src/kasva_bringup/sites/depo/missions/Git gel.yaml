@@ -1,0 +1,8 @@
+loop: true
+steps:
+- {action: pick, point: Yeşil alan}
+- {action: drop, point: Mavi alan}
+- {action: wait, seconds: 3.0}
+- {action: pick, point: Mavi alan}
+- {action: drop, point: Yeşil alan}
+- {action: wait, seconds: 3.0}

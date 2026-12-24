@@ -4,7 +4,7 @@ project(kasva_bringup)
 find_package(ament_cmake REQUIRED)
 
 install(
-  DIRECTORY config launch maps rviz
+  DIRECTORY config launch maps rviz sites
   DESTINATION share/${PROJECT_NAME}
 )
 

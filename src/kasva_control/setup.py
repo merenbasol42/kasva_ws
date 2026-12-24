@@ -14,13 +14,13 @@ setup(
     zip_safe=True,
     maintainer='Mustafa Eren BAŞOL',
     maintainer_email='merenbasol@gmail.com',
-    description='Çizgi takibi, engelden kaçma ve yük taşıma düğümleri',
+    description='Çizgi takibi, engelden kaçma ve görev yürütme düğümleri',
     license='MIT',
     extras_require={'test': ['pytest']},
     entry_points={
         'console_scripts': [
             'line_follower = kasva_control.line_follower:main',
-            'load_carrier = kasva_control.load_carrier:main',
+            'mission_runner = kasva_control.mission_runner:main',
             'obstacle_avoider = kasva_control.obstacle_avoider:main',
         ],
     },

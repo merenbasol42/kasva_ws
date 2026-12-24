@@ -301,8 +301,8 @@
       </link>
     </model>
 
-    <!-- Yerdeki boyalı alanlar, yalnızca görüntü. Yerleri warehouse.yaml içindeki
-         pickup (yeşil) ve dropoff (mavi) ile aynı olmalı. -->
+    <!-- Yerdeki boyalı alanlar, yalnızca görüntü. Yerleri sites/depo/site.yaml içindeki
+         "Yeşil alan" ve "Mavi alan" noktalarıyla aynıdır. -->
     <model name="zone_pickup">
       <static>true</static>
       <pose>9.3 2.6 0.001 0 0 0</pose>
