@@ -10,7 +10,7 @@ from geometry_msgs.msg import Twist
 from kasva_control.heading_planner import scan_to_points, transform
 from kasva_control.missions import SiteError
 from kasva_interfaces.msg import MissionStatus
-from kasva_interfaces.srv import StartMission
+from kasva_interfaces.srv import SetScanning, StartMission
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
@@ -48,6 +48,7 @@ class RosLink(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.start_client = self.create_client(StartMission, 'mission/start')
         self.stop_client = self.create_client(Trigger, 'mission/stop')
+        self.scan_client = self.create_client(SetScanning, 'mission/scan')
         self.lift_client = self.create_client(SetBool, 'manual/lift')
         self.drive_pub = self.create_publisher(Twist, 'manual/cmd_vel', 1)
         self.sensors = {}           # izlenen algılayıcı -> aboneliği
@@ -139,6 +140,10 @@ class RosLink(Node):
 
     async def stop(self):
         await self.call(self.stop_client, Trigger.Request())
+
+    async def set_scanning(self, scan, site=''):
+        """Taramayı başlatır ya da bitirir; site boşsa taramadan önceki depoya dönülür."""
+        await self.call(self.scan_client, SetScanning.Request(scan=scan, site=site))
 
     async def call(self, client, request):
         """Yanıtı bekler; robot kabul etmezse SiteError verir."""

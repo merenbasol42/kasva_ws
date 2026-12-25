@@ -9,7 +9,7 @@ import time
 from urllib.parse import unquote
 
 from kasva_control.messages import message
-from kasva_control.missions import SiteError
+from kasva_control.missions import Site, SiteError
 from kasva_interfaces.msg import MissionStatus
 from tornado.httputil import parse_body_arguments
 from tornado.web import Application, RequestHandler, StaticFileHandler, stream_request_body
@@ -31,7 +31,8 @@ STATES = {
     MissionStatus.SUCCEEDED: 'succeeded', MissionStatus.FAILED: 'failed',
     MissionStatus.STOPPED: 'stopped'}
 NO_STATUS = {'connected': False, 'state': 'idle', 'site': '', 'mission': '', 'step': -1,
-             'resume_step': -1, 'round': 0, 'loaded': False, 'scanning': False, 'message': None}
+             'resume_step': -1, 'round': 0, 'loaded': False, 'scanning': False,
+             'previous_site': '', 'message': None}
 
 
 def encode(kind, data):
@@ -84,6 +85,7 @@ class Gateway:
             'connected': True, 'state': STATES.get(msg.state, 'idle'), 'site': msg.site,
             'mission': msg.mission, 'step': msg.step, 'resume_step': msg.resume_step,
             'round': msg.round, 'loaded': msg.loaded, 'scanning': msg.scanning,
+            'previous_site': msg.previous_site,
             'message': json.loads(msg.message) if msg.message else None}
         if not msg.scanning:
             self.scan_map = self.scan_map_sent = None
@@ -124,7 +126,8 @@ class Gateway:
         if connected != self.status['connected']:
             before = self.starts_loaded()
             self.status = {**(self.status if connected else NO_STATUS), 'connected': connected,
-                           'scanning': self.status['scanning']}
+                           'scanning': self.status['scanning'],
+                           'previous_site': self.status['previous_site']}
             self.broadcast('status', self.status)
             if not connected:
                 self.set_path([])
@@ -223,13 +226,19 @@ class Gateway:
         return name
 
     def save_scan(self, name):
-        """Taranan haritayı yeni depo yapar. Tarama sürer, sonra yeniden kaydedilebilir."""
+        """Taranan haritayı yeni depo yapar."""
+        if not self.status['connected']:
+            raise SiteError('error.runner_offline')     # depoya geçirecek olan o
         if not self.status['scanning']:
             raise SiteError('error.not_scanning')
         if self.scan_map is None:
             raise SiteError('error.no_scan_map')
-        world = self.link.world
-        return self.create_site(name, *self.scan_map.files(), world and {'world': world})
+        # Sonraki açılışta sahne aynı kurulsun: raflar taranırken yerindeydi
+        simulation = {'world': self.link.world} if self.link.world else {}
+        previous = self.status['previous_site']
+        if previous and (racks := Site(self.library.root, previous).simulation.get('racks')):
+            simulation['racks'] = racks
+        return self.create_site(name, *self.scan_map.files(), simulation)
 
     def open_site(self, client, name=''):
         """Ad verilmezse robotun bulunduğu yeri açar: taranan haritayı ya da depoyu."""
@@ -277,8 +286,17 @@ class Gateway:
                 raise SiteError('error.sensors_invalid')
             client.watching = set(sensors)
             self.update_sensors()
+        elif op == 'start_scan':
+            async with self.robot_lock:
+                await self.link.set_scanning(True)
         elif op == 'save_scan':
-            return self.save_scan(text(command, 'name'))
+            async with self.robot_lock:
+                name = self.save_scan(text(command, 'name'))
+                await self.link.set_scanning(False, name)
+            return name
+        elif op == 'cancel_scan':
+            async with self.robot_lock:
+                await self.link.set_scanning(False)
         elif op == 'drive':
             speed, turn = number(command, 'speed'), number(command, 'turn')
             if speed or turn:       # durdurmak için hiçbir zaman geç değildir

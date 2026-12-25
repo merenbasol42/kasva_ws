@@ -51,10 +51,19 @@ export default {
     'Keep movable racks out of the area, they are mapped like walls. The robot does not stop at obstacles by itself.',
   'scan.guide_save': 'When no grey area is left, press “Save map”.',
   'scan.save': 'Save map',
-  'scan.save_hint': 'The map becomes a new warehouse. Scanning continues; you can save again under another name.',
-  'scan.saved': '“{site}” saved',
-  'scan.next': 'To run the robot in this warehouse, close the simulation and start it with this command:',
-  'scan.next_hint': 'Then add points and missions. Scanning continues until you close it.',
+  'scan.save_hint':
+    'The map becomes a new warehouse, scanning ends and the robot moves to it. Cover any missing area first.',
+  'scan.offer': 'No map files? Make a map by driving the robot:',
+  'scan.start': 'Scan new map',
+  'scan.start_text':
+    'The robot leaves its warehouse and starts an empty map. You drive it around by hand; missions cannot run meanwhile. If you cancel, the robot returns to the same warehouse.',
+  'scan.start_racks':
+    'Remove movable racks from the area first. Any left behind are drawn on the map like walls.',
+  'scan.start_confirm': 'Start scanning',
+  'scan.cancel': 'Cancel scanning?',
+  'scan.cancel_text': 'The scanned map is deleted and the robot returns to “{site}”.',
+  'scan.continue': 'Keep scanning',
+  'scan.cancel_confirm': 'Delete map',
 
   // Oynatma ve durum satırı
   'play.start': 'Start',
@@ -175,6 +184,11 @@ export default {
   'error.at_step': 'Step {step}: {reason}',
   'error.scanning': 'Missions cannot be started while a map is being scanned',
   'error.not_scanning': 'No map is being scanned',
+  'error.already_scanning': 'A map is already being scanned',
+  'error.scanning_loaded': 'A map cannot be scanned while the robot is loaded, lower the load first',
+  'error.no_previous_site': 'There is no warehouse to return to, save the map',
+  'error.no_position': 'The position of the robot is not known yet, try again shortly',
+  'error.switching': 'The map is being changed, try again when it is done',
   'error.no_scan_map': 'There is no map yet. Try again once the robot is up',
   'error.lift_moving': 'The lift is moving, try again when it stops',
   'error.no_lift_data': 'No data from the lift',
@@ -232,6 +246,11 @@ export default {
   // Görev yürütücünün durumu
   'runner.idle': 'Waiting for a mission',
   'runner.scanning': 'Drive the robot by hand around the area',
+  'runner.scan_starting': 'Switching to scanning',
+  'runner.site_opening': 'Switching to “{site}”',
+  'runner.site_opened': 'Robot is in “{site}”, waiting for a mission',
+  'runner.switch_failed': 'The map could not be changed, returned to the previous one: {reason}',
+  'runner.position_lost': 'The position of the robot was lost, restart the simulation: {reason}',
   'runner.starting': 'Starting',
   'runner.waiting_for_data': 'Waiting for position and sensor data',
   'runner.waiting': 'Waiting {seconds} seconds',
@@ -252,8 +271,10 @@ export default {
   'runner.lowered': 'Load lowered',
   'runner.lift_failed': 'Lift stopped: {reason}',
 
-  // Görevi ya da asansörü durduran nedenler
+  // Görevi, asansörü ya da harita geçişini durduran nedenler
   'fault.goal_not_reached': 'Nav2 could not reach the goal',
   'fault.rack_not_found': 'the rack is not in its place',
+  'fault.localization_failed': 'the map or localization could not be opened',
+  'fault.localization_silent': 'localization did not reply',
   'fault.lift_stuck': 'the lift did not reach {height} m',
 }

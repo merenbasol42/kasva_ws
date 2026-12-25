@@ -6,7 +6,7 @@ Arayüzün adresi ve PIN'i çıktıya yazılır.
     ros2 launch kasva_bringup warehouse.launch.py mission:="Git gel"
     ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,amcl
 
-Yeni bir haritayı elle sürerek taramak için (arayüzden depo olarak kaydedilir):
+Yeni harita taramaya arayüzden geçilir. Kayıtlı depo olmadan doğrudan taramayla açmak için:
 
     ros2 launch kasva_bringup warehouse.launch.py scan:=true
 """
@@ -83,6 +83,7 @@ def start(context):
             launch_arguments={
                 'world': world,
                 'map': map_file,
+                'switchable': 'true',
                 'headless': argument('headless'),
                 'rviz': argument('rviz'),
             }.items(),

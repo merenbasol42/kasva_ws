@@ -1,9 +1,12 @@
 // Pencereler ve uyarı
 
 import { t, translate } from '../core/i18n.js'
-import { createSite, deleteMission, saveScan, state, toast, update } from '../core/store.js'
+import {
+  cancelScan, createSite, deleteMission, saveScan, scanning, startScan, state, toast, update,
+} from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { button } from '../ui/widgets.js'
+import { startScanButton } from './scan.js'
 
 function closeDialog() {
   state.dialog = ''
@@ -51,6 +54,8 @@ function siteDialog() {
       },
     },
       h('h2', null, t('site.new')),
+      !scanning() && h('div', { class: 'choice' },
+        h('p', null, t('scan.offer')), startScanButton()),
       h('label', { for: 'site-name' }, t('site.name')),
       h('input', { id: 'site-name', name: 'name', required: true, maxlength: 60, autocomplete: 'off' }),
       h('label', { for: 'site-files' }, t('site.files')),
@@ -63,48 +68,54 @@ function siteDialog() {
     toastView())
 }
 
-// Kaydedince pencere kapanmaz, sırada ne olduğunu söyler
-let savedScan = ''
-function closeScanDialog() {
-  savedScan = ''
-  closeDialog()
+// Robot kabul etmezse pencere açık kalır, nedeni içinde görünür
+async function submit(command) {
+  sending = true
+  update()
+  try {
+    await command()
+    toast(null)
+    closeDialog()
+  } catch (error) {
+    toast(error.notice)
+  }
+  sending = false
+  update()
 }
 
-function scanDialog() {
-  return h('dialog', { key: 'scan', onclose: closeScanDialog },
-    savedScan ? h('div', { key: 'saved', class: 'saved' },
-      h('h2', null, t('scan.saved', { site: savedScan })),
-      h('p', null, t('scan.next')),
-      h('code', null, `ros2 launch kasva_bringup warehouse.launch.py site:="${savedScan.replace(/["$`]/g, '\\$&')}"`),
-      h('p', { class: 'hint' }, t('scan.next_hint')),
-      h('div', { class: 'row end' },
-        button(t('common.close'), closeScanDialog, { kind: 'primary' })))
-    : h('form', {
-      key: 'form',
-      onsubmit: async event => {
-        event.preventDefault()
-        const name = event.target.elements.name.value
-        sending = true
-        update()
-        try {
-          savedScan = await saveScan(name)
-          toast(null)
-        } catch (error) {
-          toast(error.notice)
-        }
-        sending = false
-        update()
-      },
+const startScanDialog = () => h('dialog', { key: 'start-scan', class: 'text', onclose: closeDialog },
+  h('h2', null, t('scan.start')),
+  h('p', null, t('scan.start_text')),
+  h('p', null, t('scan.start_racks')),
+  h('div', { class: 'row end' },
+    button(t('common.cancel'), closeDialog),
+    button(t('scan.start_confirm'), () => submit(startScan), { kind: 'primary', disabled: sending })),
+  toastView())
+
+const cancelScanDialog = () => h('dialog', { key: 'cancel-scan', class: 'text', onclose: closeDialog },
+  h('h2', null, t('scan.cancel')),
+  h('p', null, t('scan.cancel_text', { site: state.status.previous_site })),
+  h('div', { class: 'row end' },
+    button(t('scan.continue'), closeDialog),
+    button(t('scan.cancel_confirm'), () => submit(cancelScan), { kind: 'danger', disabled: sending })),
+  toastView())
+
+const saveScanDialog = () => h('dialog', { key: 'save-scan', onclose: closeDialog },
+  h('form', {
+    onsubmit: event => {
+      event.preventDefault()
+      const name = event.target.elements.name.value
+      submit(() => saveScan(name))
     },
-      h('h2', null, t('scan.save')),
-      h('label', { for: 'scan-name' }, t('site.name')),
-      h('input', { id: 'scan-name', name: 'name', required: true, maxlength: 60, autocomplete: 'off' }),
-      h('p', { class: 'hint' }, t('scan.save_hint')),
-      h('div', { class: 'row end' },
-        button(t('common.cancel'), closeScanDialog),
-        h('button', { class: 'button primary', disabled: sending }, t('site.create')))),
-    toastView())
-}
+  },
+    h('h2', null, t('scan.save')),
+    h('label', { for: 'scan-name' }, t('site.name')),
+    h('input', { id: 'scan-name', name: 'name', required: true, maxlength: 60, autocomplete: 'off' }),
+    h('p', { class: 'hint' }, t('scan.save_hint')),
+    h('div', { class: 'row end' },
+      button(t('common.cancel'), closeDialog),
+      h('button', { class: 'button primary', disabled: sending }, t('site.create')))),
+  toastView())
 
 // Açık pencere her şeyin üstündedir; uyarı onun içinde çizilmezse görünmez
 const toastView = () => state.toast
@@ -113,6 +124,8 @@ const toastView = () => state.toast
 export const dialogs = () => [
   state.dialog === 'delete' && deleteDialog(),
   state.dialog === 'site' && siteDialog(),
-  state.dialog === 'scan' && scanDialog(),
+  state.dialog === 'start-scan' && startScanDialog(),
+  state.dialog === 'cancel-scan' && cancelScanDialog(),
+  state.dialog === 'save-scan' && saveScanDialog(),
   !state.dialog && toastView(),
 ]

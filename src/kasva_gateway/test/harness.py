@@ -15,7 +15,7 @@ from kasva_gateway import server  # noqa: E402
 from kasva_gateway.library import Library  # noqa: E402
 from kasva_gateway.ros_link import RosLink  # noqa: E402
 from kasva_interfaces.msg import MissionStatus  # noqa: E402
-from kasva_interfaces.srv import StartMission  # noqa: E402
+from kasva_interfaces.srv import SetScanning, StartMission  # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
 from PIL import Image  # noqa: E402
 import rclpy  # noqa: E402
@@ -52,6 +52,7 @@ class FakeRunner(Node):
             Twist, 'manual/cmd_vel',
             lambda msg: self.driven.append((msg.linear.x, msg.angular.z)), 10)
         self.create_service(SetBool, 'manual/lift', self.on_lift)
+        self.create_service(SetScanning, 'mission/scan', self.on_set_scanning)
         self.scan_pub = self.create_publisher(LaserScan, 'scan', 1)
         self.camera_pub = self.create_publisher(
             CompressedImage, 'camera/image_raw/compressed', 1)
@@ -75,6 +76,18 @@ class FakeRunner(Node):
         response.message = '' if self.accept else to_json(REFUSAL)
         return response
 
+    def on_set_scanning(self, request, response):
+        """Geçişi hemen bitirir: taramaya, verilen depoya ya da öncekine."""
+        self.calls.append(('scan', request.scan, request.site))
+        response.success = self.accept
+        if not self.accept:
+            response.message = to_json(REFUSAL)
+        elif request.scan:
+            self.scan(previous='depo')
+        else:
+            self.report(site=request.site or 'depo')
+        return response
+
     def see(self, *ranges):
         """Robotun önünden soluna doğru, 90 derece arayla uzaklıklar."""
         scan = LaserScan(angle_min=0.0, angle_increment=math.pi / 2,
@@ -92,9 +105,9 @@ class FakeRunner(Node):
         self.status_pub.publish(MissionStatus(
             **{'site': 'depo', 'step': -1, 'resume_step': -1, **fields}))
 
-    def scan(self):
+    def scan(self, previous=''):
         """Harita taramaya geçer: robot hiçbir depoda değildir."""
-        self.report('runner.scanning', site='', scanning=True)
+        self.report('runner.scanning', site='', scanning=True, previous_site=previous)
 
     def map(self, *rows, x=-1.0, y=-2.0):
         """SLAM'in haritası. İlk satır en küçük y'dir; -1 bilinmiyor, 0 boş, 100 dolu."""

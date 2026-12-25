@@ -76,8 +76,11 @@ const receive = {
       state.mission = message.mission
     const before = state.status
     state.status = message
-    if (before && !before.scanning === scanning())
+    if (before && !before.scanning === scanning()) {
+      if (state.dialog.endsWith('-scan'))
+        state.dialog = ''   // başka bir cihaz başlatmış ya da bitirmiş
       openSite('')      // tarama başladı ya da bitti, robotla birlikte geç
+    }
   },
   robot({ pose, time }) {
     state.pose = pose
@@ -206,8 +209,10 @@ export async function createSite(form) {
   await openSite(name)
 }
 
-// Taranan haritayı yeni depo olarak kaydeder, deponun adını verir
+// Harita tarama. Geçiş birkaç saniye sürer; bitince status değişir ve robotun yeni yeri açılır
+export const startScan = () => link.send('start_scan')
 export const saveScan = name => link.send('save_scan', { name })
+export const cancelScan = () => link.send('cancel_scan')
 
 // Düzenlemeyi robota yazar. now: yanıtı beklemeden ekranda yapılacak değişiklik,
 // done: robotun verdiği adla yapılacaklar. Bekleyen düzenleme varken robottan gelen ara

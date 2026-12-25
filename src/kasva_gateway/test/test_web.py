@@ -408,32 +408,35 @@ def test_map_grows_on_the_screen_while_scanning(sites):
     scenario(sites, test)
 
 
-def test_scan_is_saved_and_the_next_step_is_told(sites):
+def test_scan_is_started_and_saved_as_a_site(sites):
     async def test(robot):
         async with opened(robot) as page, filming(robot):
-            await scanning(robot, page)
+            runner = robot.runner
+            await button(page, 'Yeni depo').click()
+            await button(page, 'Yeni harita tara').click()
+            await expect(page.locator('dialog')).to_contain_text('rafları önce kaldırın')
+            await button(page, 'Vazgeç').click()
+            await expect(page.locator('dialog')).to_have_count(0)
+            assert runner.calls == []
+
+            # Robot kabul etmezse nedeni pencerede görünür
             await button(page, 'Teleoperasyon').click()
+            await button(page, 'Yeni harita tara').click()
+            runner.accept = False
+            await button(page, 'Taramaya başla').click()
+            await expect(page.locator('dialog').get_by_role('alert')).to_contain_text('Asansör')
+            runner.accept = True
+            await button(page, 'Taramaya başla').click()
+            await expect(page.locator('dialog')).to_have_count(0)
+            await expect(page.locator('.now')).to_contain_text('Harita taranıyor')
+            await expect(page.get_by_role('alert')).to_have_count(0)
+            await expect(button(page, 'Yeni harita tara')).to_have_count(0)
+            await expect(button(page, 'İleri')).to_be_enabled()
+            runner.map(*room(60))
             await expect(page.locator('.mini image')).to_be_visible()
             await expect(page.locator('.mini .robot')).to_be_visible()
-            await expect(button(page, 'İleri')).to_be_enabled()
-            await expect(page.locator('.now')).to_contain_text('Harita taranıyor')
 
-            await button(page, 'Haritayı kaydet').click()
-            name = page.get_by_label('Deponun adı')
-            await name.fill('depo')
-            await page.keyboard.press('Enter')
-            await expect(page.get_by_role('alert')).to_contain_text('zaten var')
-            await name.fill('Arka oda')
-            await button(page, 'Depoyu oluştur').click()
-            await expect(page.locator('dialog h2')).to_have_text('“Arka oda” kaydedildi')
-            await expect(page.locator('dialog code')).to_have_text(
-                'ros2 launch kasva_bringup warehouse.launch.py site:="Arka oda"')
-            await expect(page.get_by_role('alert')).to_have_count(0)
-            assert list_sites(sites) == ['Arka oda', 'depo']
-            await button(page, 'Kapat').click()
-            await expect(page.locator('dialog')).to_have_count(0)
-
-            # Kayıtlı depo tarama sürerken düzenlenir ama oynatılamaz
+            # Diğer depolar tarama sürerken düzenlenir ama oynatılamaz
             await button(page, 'Görevler').click()
             site = page.get_by_label('Depo', exact=True)
             await site.select_option('depo')
@@ -442,13 +445,50 @@ def test_scan_is_saved_and_the_next_step_is_told(sites):
             await expect(button(page, 'Başlat: Taşı')).to_be_disabled()
             await site.select_option('Harita taranıyor')
             await expect(page.locator('.guide')).to_be_visible()
-            await expect(page.locator('.map image')).to_be_visible()
 
-            # Tarama bitip robot depoya geçince sayfa da geçer
-            robot.runner.report(site='Arka oda')
+            await button(page, 'Haritayı kaydet').click()
+            name = page.get_by_label('Deponun adı')
+            await name.fill('depo')
+            await page.keyboard.press('Enter')
+            await expect(page.get_by_role('alert')).to_contain_text('zaten var')
+            await name.fill('Arka oda')
+            await button(page, 'Depoyu oluştur').click()
+            # Robotla birlikte yeni depoya geçilir
+            await expect(page.locator('dialog')).to_have_count(0)
             await expect(site).to_have_value('Arka oda')
             await expect(page.locator('.guide')).to_have_count(0)
             await expect(button(page, 'Yeni görev')).to_be_enabled()
+            await expect(button(page, 'Robotun yerini ekle')).to_be_enabled()
+            assert list_sites(sites) == ['Arka oda', 'depo']
+            assert runner.calls[1:] == [('scan', True, ''), ('scan', False, 'Arka oda')]
+    scenario(sites, test)
+
+
+def test_scan_is_cancelled(sites):
+    async def test(robot):
+        async with opened(robot) as page, filming(robot):
+            await scanning(robot, page)     # taramayla açıldı: dönülecek depo yok
+            await expect(button(page, 'Haritayı kaydet')).to_be_enabled()
+            await expect(button(page, 'Vazgeç')).to_have_count(0)
+
+            robot.runner.scan(previous='depo')
+            await button(page, 'Vazgeç').click()
+            await expect(page.locator('dialog')).to_contain_text('“depo”')
+            await button(page, 'Taramayı sürdür').click()
+            assert robot.runner.calls == []
+            await button(page, 'Vazgeç').click()
+            await button(page, 'Haritayı sil').click()
+            await expect(page.get_by_label('Depo', exact=True)).to_have_value('depo')
+            await expect(page.locator('.point')).to_have_count(2)
+            await expect(page.locator('dialog')).to_have_count(0)
+            assert robot.runner.calls == [('scan', False, '')]
+
+            # Taramayı başka bir cihaz bitirirse açık pencere de kapanır
+            robot.runner.scan(previous='depo')
+            await button(page, 'Haritayı kaydet').click()
+            robot.runner.report()
+            await expect(page.locator('dialog')).to_have_count(0)
+            await expect(page.locator('.point')).to_have_count(2)
     scenario(sites, test)
 
 
@@ -457,14 +497,21 @@ def test_scanning_fits_a_phone(sites, width, height):
     async def test(robot):
         options = {**PHONE, 'viewport': {'width': width, 'height': height}}
         async with opened(robot, options) as page, filming(robot):
+            await page.get_by_role('tab', name='Teleoperasyon').tap()
+            await button(page, 'Yeni harita tara').tap()
+            await expect(button(page, 'Taramaya başla')).to_be_in_viewport(ratio=1)
+            await button(page, 'Vazgeç').tap()
             await scanning(robot, page)
+            robot.runner.scan(previous='depo')
             await page.get_by_role('tab', name='Görevler').tap()
             await expect(page.locator('.guide')).to_be_visible()
-            for language, save in (('tr', 'Haritayı kaydet'), ('en', 'Save map')):
+            for language, save, cancel in (
+                    ('tr', 'Haritayı kaydet', 'Vazgeç'), ('en', 'Save map', 'Cancel')):
                 await page.locator('.language').select_option(language)
                 for tab in (0, 1, 2):
                     await page.get_by_role('tab').nth(tab).tap()
                     await expect(button(page, save)).to_be_in_viewport(ratio=1)
+                    await expect(button(page, cancel)).to_be_in_viewport(ratio=1)
                     assert await clipped_labels(page) == []
                 # Düğmeler küçük haritanın üstüne binmesin
                 tools = await page.locator('.stage-tools').bounding_box()

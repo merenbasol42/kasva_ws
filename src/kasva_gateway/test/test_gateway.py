@@ -252,18 +252,52 @@ def test_scan_grows_and_is_saved_as_a_site(sites, monkeypatch):
         for name, code in (('depo', 'site_exists'), ('', 'name_empty'), ('a/b', 'name_invalid')):
             reply = await device.ask('save_scan', name=name)
             assert reply['message']['code'] == f'error.{code}'
+        # Kaydedince robot yeni depoya geçer
         assert (await device.ask('save_scan', name=' Oda '))['result'] == 'Oda'
-        await other.until(lambda latest: latest['sites']['sites'] == ['Oda', 'depo'])
+        assert runner.calls == [('stop',), ('scan', False, 'Oda')]
+        await other.until(lambda latest: latest['sites'] == {
+            'type': 'sites', 'sites': ['Oda', 'depo'], 'robot_site': 'Oda'})
         assert Site(sites, 'Oda').simulation == {'world': 'obstacles'}
-        assert (await device.ask('open_site', site='Oda'))['ok']
-        assert (device.latest['map']['site'], device.latest['map']['width']) == ('Oda', 4)
-
-        # Tarama biter, robot kaydedilen depoya geçer
-        runner.report(site='Oda')
         await other.until(lambda latest: not latest['status']['scanning'])
-        assert other.latest['sites']['robot_site'] == 'Oda'
-        assert (await other.ask('open_site', site=''))['ok']
-        assert other.latest['site']['site'] == 'Oda'
+        assert (await device.ask('open_site', site=''))['ok']
+        assert (device.latest['map']['site'], device.latest['map']['width']) == ('Oda', 4)
+        assert device.latest['site']['site'] == 'Oda'
+    scenario(sites, test)
+
+
+def test_scan_is_started_and_cancelled_from_a_device(sites):
+    async def test(robot):
+        runner, device = robot.runner, await robot.device()
+        assert device.latest['status']['previous_site'] == ''
+        runner.accept = False
+        assert (await device.ask('start_scan'))['message'] == REFUSAL
+        assert device.latest['status']['scanning'] is False
+        runner.accept = True
+        assert (await device.ask('start_scan'))['ok']
+        await device.until(lambda latest: latest['status']['scanning'])
+        assert device.latest['status']['previous_site'] == 'depo'
+        assert (await device.ask('cancel_scan'))['ok']
+        await device.until(lambda latest: not latest['status']['scanning'])
+        assert device.latest['sites'] == {
+            'type': 'sites', 'sites': ['depo'], 'robot_site': 'depo'}
+        assert runner.calls == [('scan', True, ''), ('scan', True, ''), ('scan', False, '')]
+    scenario(sites, test)
+
+
+def test_scanned_site_remembers_the_racks_of_the_previous_one(sites):
+    async def test(robot):
+        depo = Site(sites, 'depo')
+        depo.data['simulation'] = {'world': 'warehouse', 'racks': [[9.3, 2.6, 0.0]]}
+        depo.save_points()
+        device = await robot.device()
+        assert (await device.ask('start_scan'))['ok']
+        await device.until(lambda latest: latest['status']['scanning'])
+        robot.runner.map(*SMALL)
+        while not (await device.ask('save_scan', name='Oda'))['ok']:
+            await asyncio.sleep(0.02)       # harita henüz ulaşmadı
+        # Dünya, robotun o an içinde olduğudur; deponun dosyasındaki değil
+        assert Site(sites, 'Oda').simulation == {
+            'world': 'obstacles', 'racks': [[9.3, 2.6, 0.0]]}
     scenario(sites, test)
 
 
@@ -301,6 +335,9 @@ def test_scan_survives_a_silent_runner(sites):
         robot.runner.destroy_node()
         await device.until(lambda latest: not latest['status']['connected'])
         assert device.latest['status']['scanning'] is True
+        reply = await device.ask('save_scan', name='Oda')
+        assert reply['message']['code'] == 'error.runner_offline'
+        assert list_sites(sites) == ['depo']
     scenario(sites, test)
 
 

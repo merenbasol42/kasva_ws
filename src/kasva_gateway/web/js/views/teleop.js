@@ -8,7 +8,7 @@ import { h } from '../ui/dom.js'
 import { icon } from '../ui/icons.js'
 import { button, decimal, statusLine } from '../ui/widgets.js'
 import { lidarButton, miniMap } from './map/map.js'
-import { saveScanButton } from './scan.js'
+import { cancelScanButton, saveScanButton, startScanButton } from './scan.js'
 
 const PERIOD = 100          // ms; komut kesilince robot kendisi durur (manual_timeout)
 const CAMERA_SILENCE = 2000
@@ -198,7 +198,8 @@ export function teleopPage() {
     h('main', { class: 'stage' },
       camera(),
       miniMap(),
-      h('div', { class: 'stage-tools' }, lidarButton(), scanning() && saveScanButton())),
+      h('div', { class: 'stage-tools' }, lidarButton(),
+        scanning() ? [saveScanButton(), cancelScanButton()] : !running() && startScanButton())),
     h('section', { class: 'controls', 'aria-label': t('drive.manual') },
       drivingPad(),
       h('div', { class: 'middle' },

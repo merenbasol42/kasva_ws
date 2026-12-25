@@ -277,8 +277,8 @@ dialog::backdrop { background: rgb(10 14 18 / .5); }
 dialog form { display: grid; gap: 8px; }
 dialog input[type=file] { padding: 6px; height: auto; }
 dialog .end { margin-top: 16px; }
-.saved { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.saved code { padding: 10px; border-radius: 6px; background: var(--hover); overflow-wrap: anywhere; user-select: all; }
+.text p { margin-top: 10px; }
+.choice { display: grid; justify-items: start; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .toast {
   position: fixed; z-index: 1; left: 50%; translate: -50%; bottom: 24px;
   width: max-content; max-width: min(520px, calc(100% - 24px)); background: var(--bad-fill);

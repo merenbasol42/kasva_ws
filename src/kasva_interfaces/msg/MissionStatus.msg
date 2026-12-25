@@ -13,4 +13,5 @@ int32 resume_step     # yarıda kalan görevin devam edeceği adım; yoksa -1
 int32 round           # döngüde kaçıncı tur, 1'den başlar
 bool loaded           # robotun üstünde raf var mı
 bool scanning         # yeni bir harita taranıyor: elle sürülür, görev başlatılmaz
+string previous_site  # taramadan vazgeçilince dönülecek depo; yoksa boş
 string message        # ileti, JSON: {"code": "runner.going", "values": {"point": "A"}}

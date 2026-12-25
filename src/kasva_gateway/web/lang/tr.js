@@ -51,10 +51,19 @@ export default {
     'Taşınabilir raflar alanda olmasın, haritaya duvar gibi işlenir. Robot engelde kendisi durmaz.',
   'scan.guide_save': 'Gri kalan yer bitince “Haritayı kaydet”e basın.',
   'scan.save': 'Haritayı kaydet',
-  'scan.save_hint': 'Harita yeni bir depo olur. Tarama sürer; başka adla yeniden kaydedebilirsiniz.',
-  'scan.saved': '“{site}” kaydedildi',
-  'scan.next': 'Robotu bu depoda çalıştırmak için simülasyonu kapatıp şu komutla açın:',
-  'scan.next_hint': 'Açılınca noktaları ve görevleri ekleyin. Tarama siz kapatana kadar sürer.',
+  'scan.save_hint':
+    'Harita yeni bir depo olur, tarama biter ve robot o depoya geçer. Eksik yer kaldıysa önce orayı gezin.',
+  'scan.offer': 'Harita dosyanız yoksa robotu sürerek çıkarın:',
+  'scan.start': 'Yeni harita tara',
+  'scan.start_text':
+    'Robot bulunduğu depodan çıkar ve boş bir harita başlar. Alanı robotu elle sürerek gezersiniz; bu sırada görev çalışmaz. Vazgeçerseniz aynı depoya dönülür.',
+  'scan.start_racks':
+    'Alandaki taşınabilir rafları önce kaldırın. Kalanlar haritaya duvar gibi işlenir.',
+  'scan.start_confirm': 'Taramaya başla',
+  'scan.cancel': 'Taramadan vazgeçilsin mi?',
+  'scan.cancel_text': 'Taranan harita silinir, robot “{site}” deposuna döner.',
+  'scan.continue': 'Taramayı sürdür',
+  'scan.cancel_confirm': 'Haritayı sil',
 
   // Oynatma ve durum satırı
   'play.start': 'Başlat',
@@ -174,6 +183,11 @@ export default {
   'error.at_step': '{step}. adım: {reason}',
   'error.scanning': 'Harita taranırken görev başlatılamaz',
   'error.not_scanning': 'Şu an harita taranmıyor',
+  'error.already_scanning': 'Zaten harita taranıyor',
+  'error.scanning_loaded': 'Robot yüklüyken harita taranamaz, önce yükü indirin',
+  'error.no_previous_site': 'Dönülecek depo yok, haritayı kaydedin',
+  'error.no_position': 'Robotun yeri henüz bilinmiyor, biraz sonra yeniden deneyin',
+  'error.switching': 'Harita değiştiriliyor, bitince yeniden deneyin',
   'error.no_scan_map': 'Henüz harita yok. Robot açılınca yeniden deneyin',
   'error.lift_moving': 'Asansör hareket ediyor, durunca yeniden deneyin',
   'error.no_lift_data': 'Asansörden veri gelmiyor',
@@ -229,6 +243,11 @@ export default {
   // Görev yürütücünün durumu
   'runner.idle': 'Görev bekleniyor',
   'runner.scanning': 'Robotu elle sürerek alanı gezin',
+  'runner.scan_starting': 'Taramaya geçiliyor',
+  'runner.site_opening': '“{site}” deposuna geçiliyor',
+  'runner.site_opened': 'Robot “{site}” deposunda, görev bekleniyor',
+  'runner.switch_failed': 'Harita değiştirilemedi, önceki haline dönüldü: {reason}',
+  'runner.position_lost': 'Robotun yeri bulunamadı, simülasyonu yeniden başlatın: {reason}',
   'runner.starting': 'Başlıyor',
   'runner.waiting_for_data': 'Konum ve sensör verisi bekleniyor',
   'runner.waiting': '{seconds} saniye bekleniyor',
@@ -249,8 +268,10 @@ export default {
   'runner.lowered': 'Yük indirildi',
   'runner.lift_failed': 'Asansör durdu: {reason}',
 
-  // Görevi ya da asansörü durduran nedenler
+  // Görevi, asansörü ya da harita geçişini durduran nedenler
   'fault.goal_not_reached': 'Nav2 hedefe ulaşamadı',
   'fault.rack_not_found': 'raf yerinde görünmüyor',
+  'fault.localization_failed': 'harita ya da konumlama açılamadı',
+  'fault.localization_silent': 'konumlama yanıt vermedi',
   'fault.lift_stuck': 'asansör {height} m yüksekliğe gelmedi',
 }

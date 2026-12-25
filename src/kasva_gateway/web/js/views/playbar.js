@@ -6,7 +6,7 @@ import {
 } from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { button, statusLine } from '../ui/widgets.js'
-import { saveScanButton } from './scan.js'
+import { cancelScanButton, saveScanButton } from './scan.js'
 
 export function playBar() {
   const { status } = state
@@ -17,7 +17,7 @@ export function playBar() {
     // Çalışırken durdur düğmesi her zaman ekrandadır
     h('div', { class: 'row' }, running()
       ? button(t('play.stop'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
-      : scanShown() ? saveScanButton('primary large') : [
+      : scanShown() ? [cancelScanButton('large'), saveScanButton('primary large')] : [
           button(mission ? t('play.start_mission', { mission: mission.name }) : t('play.start'), () => start(mission.name), {
             key: 'start', icon: 'play_arrow', kind: paused ? 'large' : 'primary large',
             disabled: !canStart() || !mission?.ready,

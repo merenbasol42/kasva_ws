@@ -1,0 +1,7 @@
+# Yeni harita taramasını başlatır ya da bitirir. Yanıt hemen gelir, geçiş birkaç saniye sürer;
+# sonucu MissionStatus bildirir.
+bool scan             # true: taramaya başla, false: taramayı bitir
+string site           # biterken geçilecek depo; boşsa taramadan önceki depoya dönülür
+---
+bool success
+string message        # kabul edilmediyse nedeni, JSON: {"code": ..., "values": {...}}

@@ -94,32 +94,34 @@ Elle sürüşte robot engel görünce kendisi durmaz. Bağlantı koparsa yarım 
 
 #### Yeni harita tarama
 
-Yeni bir alanın haritası robotu elle sürerek çıkarılır ve yeni depo olarak kaydedilir:
+Yeni bir alanın haritası robotu elle sürerek çıkarılır ve yeni depo olarak kaydedilir. Depo açıkken
+yapılır, launch yeniden başlatılmaz:
+
+1. **Teleoperasyon** sayfasında ya da **Yeni depo** penceresinde **Yeni harita tara**'ya basın. Görev
+   çalışıyorsa, asansör hareket ediyorsa ya da robot yüklüyse robot nedenini söyleyip başlatmaz.
+2. **Teleoperasyon** sayfasında robotu yavaşça sürün. Köşedeki haritada gri yerler henüz
+   görülmemiştir.
+3. Lidar yalnızca önü görür. Her odada ve koridor sonunda olduğunuz yerde bir tur dönün;
+   duvar diplerini ve rafların arkasını da gezin.
+4. Bitince **Haritayı kaydet**'e basıp ad verin. Tarama biter, robot birkaç saniye içinde yeni depoya
+   geçer; noktaları ve görevleri ekleyip çalıştırabilirsiniz. **Vazgeç** taranan haritayı siler ve
+   önceki depoya döner.
+
+Sonra doğrudan yeni depoyla açmak için `site:="Yeni depo"`, kayıtlı depo açmadan taramayla başlamak
+için `scan:=true` verin (bu durumda dönülecek depo olmadığından **Vazgeç** yoktur):
 
 ```bash
 ros2 launch kasva_bringup warehouse.launch.py scan:=true                    # depo dünyası
 ros2 launch kasva_bringup warehouse.launch.py scan:=true world:=obstacles   # engelli alan
 ```
 
-Arayüzde depo yerine taranan harita açılır ve robot gezdikçe büyür:
-
-1. **Teleoperasyon** sayfasında robotu yavaşça sürün. Köşedeki haritada gri yerler henüz
-   görülmemiştir.
-2. Lidar yalnızca önü görür. Her odada ve koridor sonunda olduğunuz yerde bir tur dönün;
-   duvar diplerini ve rafların arkasını da gezin.
-3. Bitince **Haritayı kaydet**'e basıp ad verin. Tarama sürer; başka adla yeniden kaydedilebilir.
-4. Launch'ı kapatıp yeni depoyla açın, sonra noktaları ve görevleri ekleyin:
-
-```bash
-ros2 launch kasva_bringup warehouse.launch.py site:="Yeni depo"
-```
-
 - Robot elle sürüşte engel görünce kendisi durmaz. Çarparsa harita kayabilir.
-- Alanda taşınabilir raf bulunmamalıdır, haritaya duvar gibi işlenir. Bu yüzden `scan:=true` depodaki
-  yük raflarını koymaz.
+- Alanda taşınabilir raf bulunmamalıdır, haritaya duvar gibi işlenir. Simülasyonda açık depodan
+  taramaya geçince raflar sahnede kalır ve yeni deponun `simulation` bölümüne de yazılır; rafsız
+  taramak için `scan:=true` ile açın.
 - Tarama sırasında görev başlatılamaz, asansör çalışır.
-- Haritanın başlangıcı (0, 0) robotun taramaya başladığı yerdir. Kayıtlı depo açılırken de robot orada
-  ve aynı yöne bakıyor olmalıdır; simülasyonda hep öyledir.
+- Taranan haritanın başlangıcı (0, 0) önceki deponunkiyle aynıdır, `scan:=true` ile robotun açıldığı
+  yerdir. Kayıtlı depo açılırken robot orada ve aynı yöne bakıyor olmalıdır; simülasyonda hep öyledir.
 - Harita yavaş sürünce ve başlanan yere dönünce daha düzgün çıkar.
 
 #### Telefon, tablet ya da başka bilgisayardan kullanma
@@ -151,7 +153,7 @@ ros2 launch kasva_bringup warehouse.launch.py logs:=all    # hepsi
 
 Adlar: `gazebo`, `parameter_bridge`, `image_bridge`, `robot_state_publisher`, `create`,
 `map_server`, `amcl`, `planner_server`, `controller_server`, `behavior_server`, `bt_navigator`,
-`lifecycle_manager`, `mission_runner`, `gateway`, `rviz2`, taramada `async_slam_toolbox_node`.
+`lifecycle_manager`, `async_slam_toolbox_node`, `mission_runner`, `gateway`, `rviz2`.
 
 Depo çalışırken düğümlerin loglarını süzmek için ikinci terminalde `ros2 run rqt_console
 rqt_console` açın. Gazebo'nun kendi çıktısı orada görünmez.
@@ -165,7 +167,8 @@ sürtünmeyle durur.
 
 Her depo `src/kasva_bringup/sites/` altında bir klasördür: haritası, `site.yaml` içinde
 noktaları ve `missions/` içinde görevleri. Arayüzdeki **Yeni depo**, `map_saver` ile
-kaydedilmiş bir haritadan, **Haritayı kaydet** ise taranan haritadan yeni klasör açar. Robotu o depoda başlatmak için `site:=ad` verin;
+kaydedilmiş bir haritadan, **Haritayı kaydet** ise taranan haritadan yeni klasör açar. Robotu o depoda
+başlatmak için `site:=ad` verin;
 Gazebo dünyası `site.yaml` içindeki `simulation` bölümünden ya da `world:=` ile seçilir:
 
 ```yaml
@@ -246,7 +249,7 @@ ros2 launch kasva_description display.launch.py
 | `kasva_gazebo` | Dünyalar, pistler, ROS-Gazebo köprü ayarı |
 | `kasva_control` | `line_follower`, `obstacle_avoider` ve `mission_runner` düğümleri |
 | `kasva_gateway` | Görev arayüzü (web) ve onu ağa sunan `gateway` düğümü |
-| `kasva_interfaces` | Görev mesajı ve servisi |
+| `kasva_interfaces` | Görev mesajı, görev ve tarama servisleri |
 | `kasva_bringup` | Launch dosyaları, düğüm ayarları, RViz düzeni |
 
 ## Konular

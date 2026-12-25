@@ -5,7 +5,7 @@ import math
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import Point32, Polygon, PoseStamped, Twist
 from kasva_interfaces.msg import MissionStatus
-from kasva_interfaces.srv import StartMission
+from kasva_interfaces.srv import SetScanning, StartMission
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
 import numpy as np
@@ -19,6 +19,7 @@ from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .heading_planner import inverse_transform, scan_to_points, transform
+from .localization import Localization, LocalizationError
 from .messages import CodedError, describe, message, to_json
 from .missions import check, Site, SiteError
 from .node_runner import run
@@ -45,7 +46,8 @@ class MissionRunner(Node):
     Görev çalışmıyorken elle verilen sürüş ve asansör komutlarını da uygular. Robotu tek
     düğüm sürdüğü için elle kontrol ile görev birbirine karışmaz.
 
-    Yeni bir harita taranırken (status.scanning) robot yalnızca elle sürülür.
+    Yeni bir harita taranırken (status.scanning) robot yalnızca elle sürülür. Taramaya geçişi ve
+    depoya dönüşü de bu düğüm yönetir: görev çalışırken harita değişmemelidir.
     """
 
     def __init__(self):
@@ -80,6 +82,7 @@ class MissionRunner(Node):
         self.mission = None         # çalışan görevin üreteci
         self.manual_time = None     # son elle sürüş komutu; robot duruyorsa None
         self.manual_lift = None     # elle başlatılan asansör hareketinin üreteci
+        self.switching = None       # depo ile tarama arasındaki geçişin üreteci
         self.steps = []
         self.looping = False
         self.message = message('runner.scanning' if scanning else 'runner.idle')
@@ -88,6 +91,7 @@ class MissionRunner(Node):
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.localization = Localization(self, 'slam' if scanning else 'localization')
         self.navigator = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
         self.lift_pub = self.create_publisher(Float64, 'lift/position', 10)
@@ -103,6 +107,7 @@ class MissionRunner(Node):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_service(StartMission, 'mission/start', self.on_start)
         self.create_service(Trigger, 'mission/stop', self.on_stop)
+        self.create_service(SetScanning, 'mission/scan', self.on_set_scanning)
         self.create_subscription(Twist, 'manual/cmd_vel', self.on_manual_drive, 1)
         self.create_service(SetBool, 'manual/lift', self.on_manual_lift)
         self.publish_status()
@@ -159,6 +164,8 @@ class MissionRunner(Node):
 
     def on_start(self, request, response):
         try:
+            if self.switching is not None:
+                raise SiteError('error.switching')
             if self.status.scanning:
                 raise SiteError('error.scanning')
             if request.site and request.site != self.site_name:
@@ -226,7 +233,8 @@ class MissionRunner(Node):
 
     def on_manual_drive(self, msg):
         # Yarım kalkmış raf ayaklarını sürüklemesin: asansör hareket ederken sürülmez
-        if self.mission is not None or self.manual_lift is not None:
+        if (self.mission is not None or self.manual_lift is not None
+                or self.switching is not None):
             return
         speed = float(np.clip(msg.linear.x, -self.manual_speed, self.manual_speed))
         turn = float(np.clip(msg.angular.z, -self.manual_turn, self.manual_turn))
@@ -244,6 +252,8 @@ class MissionRunner(Node):
         if self.mission is not None:
             response.message = to_json(
                 message('error.mission_running', mission=self.status.mission))
+        elif self.switching is not None:
+            response.message = to_json(message('error.switching'))
         elif self.lift is None:
             response.message = to_json(message('error.no_lift_data'))
         else:
@@ -278,9 +288,84 @@ class MissionRunner(Node):
                 self.manual_lift = None
                 self.report(message('runner.lift_failed', reason=error.message))
 
+    # Harita tarama
+
+    def on_set_scanning(self, request, response):
+        try:
+            if self.switching is not None:
+                raise SiteError('error.switching')
+            target, previous = (
+                self.begin_scan() if request.scan else self.finish_scan(request.site))
+            frame = self.lookup('map', 'odom')
+            if frame is None or self.pose is None:
+                raise SiteError('error.no_position')
+            self.switching = self.switch(target, previous, frame)
+            self.stop_manual_drive()
+            response.success = True
+        except SiteError as error:
+            response.message = to_json(error.message)
+        return response
+
+    def begin_scan(self):
+        """Depodan taramaya geçilebilir mi. Nereye geçileceğini ve olmazsa döneceği yeri verir."""
+        if self.status.scanning:
+            raise SiteError('error.already_scanning')
+        if self.mission is not None:
+            raise SiteError('error.mission_running', mission=self.status.mission)
+        if self.manual_lift is not None:
+            raise SiteError('error.lift_moving')
+        if self.loaded:
+            raise SiteError('error.scanning_loaded')
+        return None, Site(self.sites_dir, self.site_name)
+
+    def finish_scan(self, name):
+        """Taramadan name deposuna, boşsa önceki depoya geçilebilir mi. begin_scan gibidir."""
+        if not self.status.scanning:
+            raise SiteError('error.not_scanning')
+        previous = self.status.previous_site
+        if not name and not previous:
+            raise SiteError('error.no_previous_site')
+        previous = Site(self.sites_dir, previous) if previous else None
+        return Site(self.sites_dir, name) if name else previous, previous
+
+    def switch(self, target, previous, frame):
+        """target deposuna geçer, olmazsa previous'a döner. None: depo değil, tarama."""
+        self.report(message('runner.site_opening', site=target.name) if target
+                    else message('runner.scan_starting'), MissionStatus.IDLE)
+        yield from self.wait(0.5)       # robot dursun
+        try:
+            yield from self.locate(target, frame, unsure=target is previous)
+        except LocalizationError as error:
+            try:
+                yield from self.locate(previous, frame, unsure=self.status.scanning)
+                content = message('runner.switch_failed', reason=error.message)
+            except LocalizationError as second:
+                # Yer bilinmiyor: başlatılan görev konum beklerken kalır, robot yürümez
+                content = message('runner.position_lost', reason=second.message)
+            self.enter(previous, content, MissionStatus.FAILED)
+            return
+        self.enter(target, message('runner.site_opened', site=target.name) if target
+                   else message('runner.scanning'), previous=previous)
+
+    def locate(self, site, frame, unsure):
+        return self.localization.open(site.map_file, frame, unsure) if site \
+            else self.localization.scan(frame)
+
+    def enter(self, site, content, state=MissionStatus.IDLE, previous=None):
+        """Robotun yeni yerini bildirir."""
+        self.site_name = site.name if site else ''
+        self.status = MissionStatus(
+            site=self.site_name, step=-1, resume_step=-1, scanning=site is None,
+            previous_site=previous.name if previous and not site else '')
+        self.report(content, state)
+
     # Görev
 
     def update(self):
+        if self.switching is not None:
+            if next(self.switching, StopIteration) is StopIteration:
+                self.switching = None
+            return
         if self.mission is None:
             self.update_manual()
             return

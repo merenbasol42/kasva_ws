@@ -15,25 +15,30 @@ from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDesc
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
-    EqualsSubstitution, LaunchConfiguration, NotEqualsSubstitution, PathJoinSubstitution)
+    IfElseSubstitution, LaunchConfiguration, NotEqualsSubstitution, NotSubstitution,
+    OrSubstitution, PathJoinSubstitution)
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
     share = FindPackageShare('kasva_bringup')
     map_file = LaunchConfiguration('map')
+    has_map = NotEqualsSubstitution(map_file, '')
+    switchable = LaunchConfiguration('switchable')
     params = [PathJoinSubstitution([share, 'config', 'nav2.yaml']), {'use_sim_time': True}]
 
     def nav2_node(package, executable, **kwargs):
         return Node(package=package, executable=executable, name=executable,
                     output='screen', **{'parameters': params, **kwargs})
 
-    def lifecycle_manager(name, node_names):
+    def lifecycle_manager(name, node_names, autostart=True):
         """Düğümleri sırayla etkinleştirir, biri çökerse hepsini durdurur."""
         return Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                     name=name, output='screen',
-                    parameters=[{'use_sim_time': True, 'autostart': True,
+                    parameters=[{'use_sim_time': True,
+                                 'autostart': ParameterValue(autostart, value_type=bool),
                                  'node_names': node_names}])
 
     return LaunchDescription([
@@ -43,6 +48,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'map', default_value='',
             description='Kayıtlı haritanın .yaml dosyası; boşsa SLAM ile harita çıkarılır'),
+        DeclareLaunchArgument(
+            'switchable', default_value='false', choices=['true', 'false'],
+            description='Kayıtlı haritayla SLAM arasında çalışırken geçilebilsin: ikisinin de '
+                        'düğümleri açılır, kullanılmayan boşta bekler'),
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),
         IncludeLaunchDescription(
@@ -57,23 +66,29 @@ def generate_launch_description():
             }.items(),
         ),
 
-        # Konum: map -> odom dönüşümünü SLAM Toolbox ya da AMCL yayınlar
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(PathJoinSubstitution(
-                [FindPackageShare('slam_toolbox'), 'launch', 'online_async_launch.py'])),
-            launch_arguments={
-                'slam_params_file': PathJoinSubstitution([share, 'config', 'slam.yaml']),
-                'use_sim_time': 'true',
-            }.items(),
-            condition=IfCondition(EqualsSubstitution(map_file, '')),
-        ),
+        # Konum: map -> odom dönüşümünü AMCL ya da SLAM Toolbox yayınlar, ikisi birden değil
         GroupAction(
-            condition=IfCondition(NotEqualsSubstitution(map_file, '')),
+            condition=IfCondition(OrSubstitution(has_map, switchable)),
             actions=[
                 nav2_node('nav2_map_server', 'map_server',
                           parameters=params + [{'yaml_filename': map_file}]),
                 nav2_node('nav2_amcl', 'amcl'),
-                lifecycle_manager('lifecycle_manager_localization', ['map_server', 'amcl']),
+                lifecycle_manager(
+                    'lifecycle_manager_localization', ['map_server', 'amcl'], has_map),
+            ],
+        ),
+        GroupAction(
+            condition=IfCondition(OrSubstitution(NotSubstitution(has_map), switchable)),
+            actions=[
+                Node(package='slam_toolbox', executable='async_slam_toolbox_node',
+                     name='slam_toolbox', output='screen',
+                     parameters=[PathJoinSubstitution([share, 'config', 'slam.yaml']),
+                                 {'use_sim_time': True, 'use_lifecycle_manager': True,
+                                  # scan_odom -> odom: kasva_control/localization.py
+                                  'odom_frame': IfElseSubstitution(
+                                      switchable, 'scan_odom', 'odom')}]),
+                lifecycle_manager(
+                    'lifecycle_manager_slam', ['slam_toolbox'], NotSubstitution(has_map)),
             ],
         ),
 

@@ -35,7 +35,9 @@ girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN de
 |---|---|---|
 | `login` | `pin` | `{"protocol": 2}` |
 | `open_site` | `site`; boş metin robotun bulunduğu yeri açar | |
+| `start_scan` | | |
 | `save_scan` | `name` | yeni deponun adı |
+| `cancel_scan` | | |
 | `add_point` | `x`, `y`, `yaw`, `name` (isteğe bağlı) | noktanın adı |
 | `set_point` | `name`, `x`, `y`, `yaw` | |
 | `rename_point` | `name`, `new_name` | düzeltilmiş ad |
@@ -86,7 +88,15 @@ haritadaki bir yerin koordinatı aynı kalır. SLAM ilk haritayı çıkarana kad
 haritanın noktaları ve görevleri yoktur, `site` iletisi de gelmez. Başka bir depo açan cihaza
 taranan harita gönderilmez.
 
-`save_scan` haritayı o anki haliyle yeni depo yapar. Tarama sürer, robot yer değiştirmez.
+`start_scan` robotu bulunduğu depodan taramaya geçirir; görev çalışırken, asansör hareket ederken ya
+da robot yüklüyken reddedilir. `save_scan` haritayı o anki haliyle yeni depo yapar ve robotu ona
+geçirir. `cancel_scan` haritayı siler, robot `previous_site` deposuna döner; `previous_site` boşsa
+(robot taramayla açılmıştır) reddedilir.
+
+Üçünde de olumlu yanıt geçişin başladığını bildirir. Geçiş birkaç saniye sürer, bu sırada robotu
+hareket ettiren komutlar uygulanmaz (`error.switching`). Bitince `scanning` değişir. Geçiş
+başarısız olursa robot önceki yerine döner, `state` `failed` ve `message` nedeni olur; `save_scan`
+ile oluşan depo yine de kalır.
 
 ### Yeni depo
 
@@ -105,7 +115,7 @@ sonra değiştikçe yeniden gelir. Her ileti o türün tam halidir, öncekinin y
 | `sites` | `sites`: depo adları, `robot_site`: robotun bulunduğu, harita taranırken boş |
 | `map` | `site`, `png` (base64), `width`, `height` (piksel), `resolution` (m/piksel), `x`, `y`: sol alt köşenin yeri. Depo açılınca, taranan haritada (`site` boş) değiştikçe gelir |
 | `site` | `site`, `points`: `[{name, x, y, yaw}]`, `missions`: aşağıda |
-| `status` | `connected`: görev yürütücü çalışıyor mu, `state`: `idle`, `running`, `succeeded`, `failed`, `stopped`; `site`, `mission`, `step`, `resume_step`, `round`, `loaded`, `scanning`, `message` |
+| `status` | `connected`: görev yürütücü çalışıyor mu, `state`: `idle`, `running`, `succeeded`, `failed`, `stopped`; `site`, `mission`, `step`, `resume_step`, `round`, `loaded`, `scanning`, `previous_site`: taramadan vazgeçilince dönülecek depo, `message` |
 | `robot` | `pose`: `{x, y, yaw}`, bilinmiyorsa `null`; `time`: robotun saati (s) |
 | `path` | `points`: `[[x, y], ...]`, rota yoksa boş |
 | `scan` | `points`: `[[x, y], ...]`, lidarın o an gördüğü noktalar. Saniyede 10 kez |
