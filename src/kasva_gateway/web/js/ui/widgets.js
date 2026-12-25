@@ -1,7 +1,7 @@
 // Ortak parçalar
 
 import { language, LANGUAGES, setLanguage, t, translate } from '../core/i18n.js'
-import { here, online, state, update } from '../core/store.js'
+import { here, online, scanning, state, update } from '../core/store.js'
 import { h } from './dom.js'
 import { icon } from './icons.js'
 import { dark, toggleTheme } from './theme.js'
@@ -39,20 +39,20 @@ function statusText() {
     return state.page === 'drive' ? t('play.not_ready')
       : t('play.not_ready_can_edit')
   if (!here() && state.page !== 'drive')
-    return t('play.robot_elsewhere', { site: status.site })
+    return scanning() ? t('play.robot_scanning') : t('play.robot_elsewhere', { site: status.site })
   return translate(status.message)
 }
 
 export function statusLine() {
   const { status } = state
   // Boştaki ileti elle yapılan işi anlatır, son görevi değil
-  const details = status.connected && status.mission && status.state !== 'idle' && [
+  const details = scanning() ? t('scan.active') : status.connected && status.mission && status.state !== 'idle' && [
     status.mission,
     status.step >= 0 && t('play.step', { step: status.step + 1 }),
     status.round > 1 && t('play.round', { round: status.round }),
   ].filter(Boolean).join(', ')
   return h('div', { class: 'now', role: 'status' },
-    details && h('small', null, details),
+    details && h('small', { class: scanning() ? 'scanning' : null }, details),
     h('b', { class: online() ? status.state : '' }, statusText()))
 }
 

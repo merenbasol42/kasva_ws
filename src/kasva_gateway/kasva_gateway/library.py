@@ -88,8 +88,8 @@ class Library:
         """Komutu uygular. Yeni ad oluştuysa onu verir."""
         return self.edits[command['op']](Site(self.root, site_name), command)
 
-    def create_site(self, name, map_yaml, image, image_name):
-        """Cihazdan gelen harita dosyalarıyla yeni depo açar, adını verir."""
+    def create_site(self, name, map_yaml, image, image_name, simulation=None):
+        """Verilen harita dosyalarıyla yeni depo açar, adını verir."""
         suffix = Path(image_name).suffix.lower()
         if suffix not in IMAGE_TYPES:
             raise SiteError('error.image_type', types=', '.join(IMAGE_TYPES))
@@ -100,7 +100,7 @@ class Library:
             # Görüntünün yazılı yolu haritanın çıkarıldığı bilgisayara aittir
             write_yaml(source, {**read_yaml(source), 'image': f'harita{suffix}'})
             SiteMap(source)     # açılmayan harita depoya girmesin
-            return Site.create(self.root, name, source).name
+            return Site.create(self.root, name, source, simulation).name
 
     # Cihaza gidenler
 

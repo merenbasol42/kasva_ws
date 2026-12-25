@@ -44,12 +44,15 @@ class MissionRunner(Node):
 
     Görev çalışmıyorken elle verilen sürüş ve asansör komutlarını da uygular. Robotu tek
     düğüm sürdüğü için elle kontrol ile görev birbirine karışmaz.
+
+    Yeni bir harita taranırken (status.scanning) robot yalnızca elle sürülür.
     """
 
     def __init__(self):
         super().__init__('mission_runner')
         self.sites_dir = self.declare_parameter('sites_dir', '').value
         self.site_name = self.declare_parameter('site', '').value
+        scanning = self.declare_parameter('scanning', False).value
         autostart = self.declare_parameter('mission', '').value
         autostart_loop = self.declare_parameter('loop', False).value
         self.approach = self.declare_parameter('approach_distance', 1.5).value
@@ -79,8 +82,9 @@ class MissionRunner(Node):
         self.manual_lift = None     # elle başlatılan asansör hareketinin üreteci
         self.steps = []
         self.looping = False
-        self.message = message('runner.idle')
-        self.status = MissionStatus(site=self.site_name, step=-1, resume_step=-1)
+        self.message = message('runner.scanning' if scanning else 'runner.idle')
+        self.status = MissionStatus(
+            site=self.site_name, step=-1, resume_step=-1, scanning=scanning)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -155,6 +159,8 @@ class MissionRunner(Node):
 
     def on_start(self, request, response):
         try:
+            if self.status.scanning:
+                raise SiteError('error.scanning')
             if request.site and request.site != self.site_name:
                 raise SiteError(
                     'error.robot_elsewhere', site=request.site, robot_site=self.site_name)

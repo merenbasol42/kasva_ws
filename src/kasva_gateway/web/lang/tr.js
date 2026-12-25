@@ -40,6 +40,22 @@ export default {
   'site.sending': 'Gönderiliyor…',
   'site.create': 'Depoyu oluştur',
 
+  // Harita tarama
+  'scan.title': 'Yeni harita',
+  'scan.active': 'Harita taranıyor',
+  'scan.waiting': 'İlk harita bekleniyor',
+  'scan.guide_drive': 'Teleoperasyon sayfasında robotu yavaşça sürün. Harita gezdikçe büyür.',
+  'scan.guide_turn':
+    'Lidar yalnızca önü görür. Her odada ve koridorun sonunda olduğunuz yerde bir tur dönün.',
+  'scan.guide_racks':
+    'Taşınabilir raflar alanda olmasın, haritaya duvar gibi işlenir. Robot engelde kendisi durmaz.',
+  'scan.guide_save': 'Gri kalan yer bitince “Haritayı kaydet”e basın.',
+  'scan.save': 'Haritayı kaydet',
+  'scan.save_hint': 'Harita yeni bir depo olur. Tarama sürer; başka adla yeniden kaydedebilirsiniz.',
+  'scan.saved': '“{site}” kaydedildi',
+  'scan.next': 'Robotu bu depoda çalıştırmak için simülasyonu kapatıp şu komutla açın:',
+  'scan.next_hint': 'Açılınca noktaları ve görevleri ekleyin. Tarama siz kapatana kadar sürer.',
+
   // Oynatma ve durum satırı
   'play.start': 'Başlat',
   'play.start_mission': 'Başlat: {mission}',
@@ -52,6 +68,7 @@ export default {
   'play.not_ready': 'Robot hazır değil.',
   'play.not_ready_can_edit': 'Robot hazır değil. Görevleri yine de düzenleyebilirsiniz.',
   'play.robot_elsewhere': 'Robot “{site}” deposunda. Oynatmak için o depoyu açın.',
+  'play.robot_scanning': 'Robot yeni bir harita tarıyor. Oynatmak için tarama bitmeli.',
 
   // Görevler
   'mission.default_name': 'Görev',  // yeni görevin adı: Görev 1, Görev 2...
@@ -155,6 +172,9 @@ export default {
   'error.mission_running': "'{mission}' görevi çalışıyor, önce durdurun",
   'error.robot_elsewhere': "Robot '{site}' deposunda değil, '{robot_site}' deposunda",
   'error.at_step': '{step}. adım: {reason}',
+  'error.scanning': 'Harita taranırken görev başlatılamaz',
+  'error.not_scanning': 'Şu an harita taranmıyor',
+  'error.no_scan_map': 'Henüz harita yok. Robot açılınca yeniden deneyin',
   'error.lift_moving': 'Asansör hareket ediyor, durunca yeniden deneyin',
   'error.no_lift_data': 'Asansörden veri gelmiyor',
   'error.no_site_open': 'Önce bir depo açın',
@@ -208,6 +228,7 @@ export default {
 
   // Görev yürütücünün durumu
   'runner.idle': 'Görev bekleniyor',
+  'runner.scanning': 'Robotu elle sürerek alanı gezin',
   'runner.starting': 'Başlıyor',
   'runner.waiting_for_data': 'Konum ve sensör verisi bekleniyor',
   'runner.waiting': '{seconds} saniye bekleniyor',

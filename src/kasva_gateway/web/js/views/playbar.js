@@ -1,9 +1,12 @@
 // Oynatma çubuğu: robotun durumu, başlat, durdur, devam et
 
 import { t } from '../core/i18n.js'
-import { canStart, online, openMission, resume, running, start, state, stop } from '../core/store.js'
+import {
+  canStart, online, openMission, resume, running, scanShown, start, state, stop,
+} from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { button, statusLine } from '../ui/widgets.js'
+import { saveScanButton } from './scan.js'
 
 export function playBar() {
   const { status } = state
@@ -14,7 +17,7 @@ export function playBar() {
     // Çalışırken durdur düğmesi her zaman ekrandadır
     h('div', { class: 'row' }, running()
       ? button(t('play.stop'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
-      : [
+      : scanShown() ? saveScanButton('primary large') : [
           button(mission ? t('play.start_mission', { mission: mission.name }) : t('play.start'), () => start(mission.name), {
             key: 'start', icon: 'play_arrow', kind: paused ? 'large' : 'primary large',
             disabled: !canStart() || !mission?.ready,

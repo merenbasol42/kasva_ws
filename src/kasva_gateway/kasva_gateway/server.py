@@ -16,11 +16,13 @@ from tornado.web import Application, RequestHandler, StaticFileHandler, stream_r
 from tornado.websocket import WebSocketClosedError, WebSocketHandler
 
 from .library import number, text
+from .site_map import ScanMap
 
 PROTOCOL = 2
 LOGIN_TIMEOUT = 60.0    # s, PIN girmeyen bağlantı kapatılır
 MAX_FAILURES = 5        # bir adresten dakikada en çok bu kadar yanlış PIN
 HEARTBEAT = 1.0         # s, konum değişmese de bu aralıkla gönderilir
+MAP_PERIOD = 1.0        # s, taranan harita bundan sık gönderilmez
 MAX_AGE = 3.0           # s, robotu bundan eski bilgiyle hareket ettiren komut reddedilir
 MAX_DRIVE_AGE = 1.5     # s, elle sürüşte; HEARTBEAT'ten uzun olmalı
 SENSORS = {'scan', 'camera'}    # yalnızca isteyen cihaza gönderilenler
@@ -29,7 +31,7 @@ STATES = {
     MissionStatus.SUCCEEDED: 'succeeded', MissionStatus.FAILED: 'failed',
     MissionStatus.STOPPED: 'stopped'}
 NO_STATUS = {'connected': False, 'state': 'idle', 'site': '', 'mission': '', 'step': -1,
-             'resume_step': -1, 'round': 0, 'loaded': False, 'message': None}
+             'resume_step': -1, 'round': 0, 'loaded': False, 'scanning': False, 'message': None}
 
 
 def encode(kind, data):
@@ -53,13 +55,16 @@ class Gateway:
         # Arayüz sayfalarının klasörü. --symlink-install dosyaları kısayol yapar, Tornado ise
         # klasörün dışını gösteren kısayolu sunmaz; asılları nerede duruyorsa orası sunulur
         self.web = web and (web / 'index.html').resolve().parent
-        self.site = site            # robotun bulunduğu depo
+        self.site = site            # robotun bulunduğu depo; harita taranırken boş
         self.clients = set()        # PIN'i doğru giren cihazlar
         self.failures = {}          # adres -> yanlış PIN zamanları
         self.status = dict(NO_STATUS)
         self.path = []
         self.pose = None
         self.pose_time = 0.0
+        self.scan_map = None        # taranan haritanın son hali
+        self.scan_map_sent = None   # cihazlara son gönderilen hali
+        self.scan_map_time = 0.0
         # Başlat ve durdur iki ayrı servistir; geliş sıraları korunsun
         self.robot_lock = asyncio.Lock()
 
@@ -78,9 +83,14 @@ class Gateway:
         self.status = {
             'connected': True, 'state': STATES.get(msg.state, 'idle'), 'site': msg.site,
             'mission': msg.mission, 'step': msg.step, 'resume_step': msg.resume_step,
-            'round': msg.round, 'loaded': msg.loaded,
+            'round': msg.round, 'loaded': msg.loaded, 'scanning': msg.scanning,
             'message': json.loads(msg.message) if msg.message else None}
-        self.site = msg.site or self.site
+        if not msg.scanning:
+            self.scan_map = self.scan_map_sent = None
+        site = '' if msg.scanning else msg.site or self.site
+        if site != self.site:
+            self.site = site
+            self.broadcast_sites()
         self.broadcast('status', self.status)
         if self.status['state'] != 'running':
             self.set_path([])
@@ -91,6 +101,11 @@ class Gateway:
         if self.status['state'] == 'running':
             self.set_path([[round(p.pose.position.x, 2), round(p.pose.position.y, 2)]
                            for p in msg.poses[::3] + msg.poses[-1:]])
+
+    def on_map(self, grid):
+        # Depodayken /map deponun kendi haritasıdır. SLAM ise her saniye yeniden yayınlar
+        if self.status['scanning'] and grid.data:
+            self.scan_map = ScanMap(grid)
 
     def on_scan(self, points):
         self.broadcast('scan', {'points': points})
@@ -108,7 +123,8 @@ class Gateway:
         connected = self.link.connected()
         if connected != self.status['connected']:
             before = self.starts_loaded()
-            self.status = {**(self.status if connected else NO_STATUS), 'connected': connected}
+            self.status = {**(self.status if connected else NO_STATUS), 'connected': connected,
+                           'scanning': self.status['scanning']}
             self.broadcast('status', self.status)
             if not connected:
                 self.set_path([])
@@ -120,6 +136,15 @@ class Gateway:
         if pose != self.pose or now - self.pose_time >= HEARTBEAT:
             self.pose, self.pose_time = pose, now
             self.broadcast('robot', self.robot_view())
+        if self.scan_map is not self.scan_map_sent and now - self.scan_map_time >= MAP_PERIOD:
+            changed = not self.scan_map.same_as(self.scan_map_sent)
+            self.scan_map_sent = self.scan_map
+            if changed:
+                self.scan_map_time = now
+                message = self.scan_map_message()
+                for client in self.clients:
+                    if not client.site:
+                        client.send('map', message)
 
     def robot_view(self):
         return {'pose': self.pose and dict(zip(('x', 'y', 'yaw'), self.pose)),
@@ -173,28 +198,51 @@ class Gateway:
     def welcome(self, client):
         """Yeni cihaza her şeyi gönderir ve robotun bulunduğu depoyu açar."""
         self.clients.add(client)
-        sites = self.library.sites()
         client.send('sites', self.sites_message())
         client.send('status', encode('status', self.status))
         client.send('robot', encode('robot', self.robot_view()))
         client.send('path', encode('path', {'points': self.path}))
-        name = self.site if self.site in sites else next(iter(sites), '')
-        if name:
-            try:
-                self.open_site(client, name)
-            except (SiteError, OSError) as error:
-                client.send('notice', encode('notice', {'message': reason(error)}))
+        try:
+            self.open_site(client)
+        except (SiteError, OSError) as error:
+            client.send('notice', encode('notice', {'message': reason(error)}))
 
     def sites_message(self):
         return encode('sites', {'sites': self.library.sites(), 'robot_site': self.site})
 
-    def create_site(self, *arguments):
-        name = self.library.create_site(*arguments)
+    def scan_map_message(self):
+        return encode('map', {'site': '', **self.scan_map.as_dict()})
+
+    def broadcast_sites(self):
         for client in self.clients:
             client.send('sites', self.sites_message())
+
+    def create_site(self, *arguments):
+        name = self.library.create_site(*arguments)
+        self.broadcast_sites()
         return name
 
-    def open_site(self, client, name):
+    def save_scan(self, name):
+        """Taranan haritayı yeni depo yapar. Tarama sürer, sonra yeniden kaydedilebilir."""
+        if not self.status['scanning']:
+            raise SiteError('error.not_scanning')
+        if self.scan_map is None:
+            raise SiteError('error.no_scan_map')
+        world = self.link.world
+        return self.create_site(name, *self.scan_map.files(), world and {'world': world})
+
+    def open_site(self, client, name=''):
+        """Ad verilmezse robotun bulunduğu yeri açar: taranan haritayı ya da depoyu."""
+        if not name:
+            if self.status['scanning']:
+                client.site = ''
+                if self.scan_map:
+                    client.send('map', self.scan_map_message())
+                return
+            sites = self.library.sites()
+            name = self.site if self.site in sites else next(iter(sites), '')
+            if not name:
+                return
         site_map = encode('map', self.library.map_view(name))
         view = encode('site', self.library.view(name, self.starts_loaded()))
         client.site = name
@@ -229,6 +277,8 @@ class Gateway:
                 raise SiteError('error.sensors_invalid')
             client.watching = set(sensors)
             self.update_sensors()
+        elif op == 'save_scan':
+            return self.save_scan(text(command, 'name'))
         elif op == 'drive':
             speed, turn = number(command, 'speed'), number(command, 'turn')
             if speed or turn:       # durdurmak için hiçbir zaman geç değildir

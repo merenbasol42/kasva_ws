@@ -92,6 +92,36 @@ köşede harita vardır.
 
 Elle sürüşte robot engel görünce kendisi durmaz. Bağlantı koparsa yarım saniye içinde durur.
 
+#### Yeni harita tarama
+
+Yeni bir alanın haritası robotu elle sürerek çıkarılır ve yeni depo olarak kaydedilir:
+
+```bash
+ros2 launch kasva_bringup warehouse.launch.py scan:=true                    # depo dünyası
+ros2 launch kasva_bringup warehouse.launch.py scan:=true world:=obstacles   # engelli alan
+```
+
+Arayüzde depo yerine taranan harita açılır ve robot gezdikçe büyür:
+
+1. **Teleoperasyon** sayfasında robotu yavaşça sürün. Köşedeki haritada gri yerler henüz
+   görülmemiştir.
+2. Lidar yalnızca önü görür. Her odada ve koridor sonunda olduğunuz yerde bir tur dönün;
+   duvar diplerini ve rafların arkasını da gezin.
+3. Bitince **Haritayı kaydet**'e basıp ad verin. Tarama sürer; başka adla yeniden kaydedilebilir.
+4. Launch'ı kapatıp yeni depoyla açın, sonra noktaları ve görevleri ekleyin:
+
+```bash
+ros2 launch kasva_bringup warehouse.launch.py site:="Yeni depo"
+```
+
+- Robot elle sürüşte engel görünce kendisi durmaz. Çarparsa harita kayabilir.
+- Alanda taşınabilir raf bulunmamalıdır, haritaya duvar gibi işlenir. Bu yüzden `scan:=true` depodaki
+  yük raflarını koymaz.
+- Tarama sırasında görev başlatılamaz, asansör çalışır.
+- Haritanın başlangıcı (0, 0) robotun taramaya başladığı yerdir. Kayıtlı depo açılırken de robot orada
+  ve aynı yöne bakıyor olmalıdır; simülasyonda hep öyledir.
+- Harita yavaş sürünce ve başlanan yere dönünce daha düzgün çıkar.
+
 #### Telefon, tablet ya da başka bilgisayardan kullanma
 
 Aynı ağdaki cihazın tarayıcısında çıktıdaki adresi açıp PIN'i girin. Cihaza bir şey kurmak
@@ -121,7 +151,7 @@ ros2 launch kasva_bringup warehouse.launch.py logs:=all    # hepsi
 
 Adlar: `gazebo`, `parameter_bridge`, `image_bridge`, `robot_state_publisher`, `create`,
 `map_server`, `amcl`, `planner_server`, `controller_server`, `behavior_server`, `bt_navigator`,
-`lifecycle_manager`, `mission_runner`, `gateway`, `rviz2`.
+`lifecycle_manager`, `mission_runner`, `gateway`, `rviz2`, taramada `async_slam_toolbox_node`.
 
 Depo çalışırken düğümlerin loglarını süzmek için ikinci terminalde `ros2 run rqt_console
 rqt_console` açın. Gazebo'nun kendi çıktısı orada görünmez.
@@ -135,7 +165,7 @@ sürtünmeyle durur.
 
 Her depo `src/kasva_bringup/sites/` altında bir klasördür: haritası, `site.yaml` içinde
 noktaları ve `missions/` içinde görevleri. Arayüzdeki **Yeni depo**, `map_saver` ile
-kaydedilmiş bir haritadan yeni klasör açar. Robotu o depoda başlatmak için `site:=ad` verin;
+kaydedilmiş bir haritadan, **Haritayı kaydet** ise taranan haritadan yeni klasör açar. Robotu o depoda başlatmak için `site:=ad` verin;
 Gazebo dünyası `site.yaml` içindeki `simulation` bölümünden ya da `world:=` ile seçilir:
 
 ```yaml
@@ -232,7 +262,7 @@ ros2 launch kasva_description display.launch.py
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | robottan, 1280x720 JPEG, 30 Hz. Ham hali `/camera/image_raw` |
 | `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
 | `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` (`odom` çerçevesinde) veya Nav2 hedefi |
-| `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita |
+| `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita; taranırken arayüze gider |
 | `/mission/status` | `kasva_interfaces/MissionStatus` | görevin durumu ve çalışan adım |
 | `/plan` | `nav_msgs/Path` | Nav2'nin rotası |
 
@@ -308,6 +338,8 @@ Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirme
   başlatılan görev, robot oradan 1 metre uzaklaşmadıysa önce rafın altından geri çıkar.
 - Depoda raf hedefin yaklaşık 10 cm yakınına bırakılır; hata AMCL'nin konum hatasıdır.
   Robot rafın altından geri geri çıkar ve bu sırada arkasını görmez.
+- Elle taranan harita gerçeğine göre bir dereceye kadar yatık çıkabilir ve duvarlar birkaç santimetre
+  kayabilir. Robot aynı haritada konumlandığı için görevler bundan etkilenmez.
 - `obstacle_avoid.launch.py` içinde konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
   `navigate.launch.py` bu kaymayı lidarla düzeltir.
 - Launch dosyaları Gazebo'yu `GZ_IP=127.0.0.1` ile yerel makineye sabitler. Gazebo'ya

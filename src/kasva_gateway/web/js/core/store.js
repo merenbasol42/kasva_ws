@@ -5,8 +5,8 @@ import { Link } from './link.js'
 
 export const state = {
   sites: [], robotSite: '',
-  map: null,          // açık deponun haritası
-  site: null,         // açık deponun noktaları ve görevleri
+  map: null,          // açık deponun haritası ya da taranan harita
+  site: null,         // açık deponun noktaları ve görevleri; taranan haritaya bakılırken boş
   status: null,
   pose: null,
   path: [],
@@ -46,10 +46,13 @@ export function toast(message) {
 
 // Robottan gelenler
 
-let wanted = ''         // kullanıcının açtığı depo; yeniden bağlanınca da o kalsın
+let wanted = ''         // kullanıcının açtığı depo; yeniden bağlanınca da o kalsın. Boş: robotun yeri
 let saved = null        // deponun robottaki hali
 let pending = 0         // yanıtı beklenen düzenlemeler
 let robotTime = 0
+
+// Yolda kalmış eski bir ileti, bakılan haritanın yerine geçmesin. Taranan haritanın adı yoktur
+const expected = name => name === wanted || !wanted && !scanning()
 
 const receive = {
   sites({ sites, robot_site }) {
@@ -57,11 +60,11 @@ const receive = {
     state.robotSite = robot_site
   },
   map(message) {
-    if (!wanted || message.site === wanted)
+    if (expected(message.site))
       state.map = message
   },
   site(message) {
-    if (wanted && message.site !== wanted)
+    if (!expected(message.site))
       return
     saved = message
     if (!pending)
@@ -71,7 +74,10 @@ const receive = {
     // Görevi başka bir cihaz başlattıysa da adımları görünsün
     if (message.state === 'running' && state.status?.state !== 'running')
       state.mission = message.mission
+    const before = state.status
     state.status = message
+    if (before && !before.scanning === scanning())
+      openSite('')      // tarama başladı ya da bitti, robotla birlikte geç
   },
   robot({ pose, time }) {
     state.pose = pose
@@ -145,9 +151,14 @@ export const openMission = () => state.site?.missions.find(m => m.name === state
 export const selectedPoint = () => state.site?.points.find(p => p.name === state.point)
 export const online = () => link.state === 'online'
 export const running = () => state.status?.state === 'running'
-// Robot, ekranda açık olan depoda mı
-export const here = () => !!state.site && state.status?.site === state.site.site
-export const canStart = () => online() && state.status?.connected && here() && !running()
+export const scanning = () => !!state.status?.scanning
+// Ekranda depo değil, taranan harita mı var
+export const scanShown = () => scanning() && !state.site
+// Robot, ekranda açık olan yerde mi
+export const here = () =>
+  scanShown() || !!state.site && !scanning() && state.status?.site === state.site.site
+export const canStart = () =>
+  online() && state.status?.connected && here() && !running() && !scanning()
 export const canDrive = () =>
   state.page === 'drive' && online() && state.status?.connected && !running()
 // Tarama kesildiyse eski noktalar engel sanılmasın
@@ -168,9 +179,15 @@ async function attempt(promise) {
   }
 }
 
+// Ad boşsa robotun bulunduğu yer açılır: taranan harita ya da depo
 export async function openSite(name) {
   const before = wanted
   wanted = name
+  if (!name) {
+    saved = null
+    Object.assign(state, { site: null, map: null, point: '', adding: false })
+    update()
+  }
   try {
     await link.send('open_site', { site: name })
   } catch (error) {
@@ -188,6 +205,9 @@ export async function createSite(form) {
   const name = await link.upload(form)
   await openSite(name)
 }
+
+// Taranan haritayı yeni depo olarak kaydeder, deponun adını verir
+export const saveScan = name => link.send('save_scan', { name })
 
 // Düzenlemeyi robota yazar. now: yanıtı beklemeden ekranda yapılacak değişiklik,
 // done: robotun verdiği adla yapılacaklar. Bekleyen düzenleme varken robottan gelen ara
@@ -229,7 +249,7 @@ export const deletePoint = name => edit('delete_point', { name })
 export const renamePoint = (name, new_name) =>
   edit('rename_point', { name, new_name }, { done: showPoint })
 export const setPoint = ({ name, x, y, yaw }) => edit('set_point', { name, x, y, yaw }, {
-  now: () => Object.assign(state.site.points.find(p => p.name === name) ?? {}, { x, y, yaw }),
+  now: () => Object.assign(state.site?.points.find(p => p.name === name) ?? {}, { x, y, yaw }),
 })
 
 export function start(mission) {

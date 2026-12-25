@@ -1,7 +1,7 @@
 // Üst çubuk ve dar ekranda alttaki sekmeler
 
 import { t } from '../core/i18n.js'
-import { online, openSite, showPage, state, update } from '../core/store.js'
+import { online, openSite, scanning, showPage, state, update } from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { icon } from '../ui/icons.js'
 import { button, preferences } from '../ui/widgets.js'
@@ -19,7 +19,8 @@ export function header() {
       'aria-label': t('site.site'), value: state.site?.site ?? '', disabled: !online() || !state.sites.length,
       onchange: event => openSite(event.target.value),
     },
-      !state.site && h('option', { key: '?', value: '' }, state.sites.length ? t('site.select') : t('site.none')),
+      scanning() && h('option', { key: 'scan', value: '' }, t('scan.active')),
+      !state.site && !scanning() && h('option', { key: '?', value: '' }, state.sites.length ? t('site.select') : t('site.none')),
       state.sites.map(name => h('option', { key: name, value: name }, name))),
     button(t('site.new'), () => { state.dialog = 'site'; update() }, {
       kind: 'new-site', icon: 'add_home_work', disabled: !online(), title: t('site.new'),

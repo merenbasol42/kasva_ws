@@ -1,7 +1,7 @@
 // Pencereler ve uyarı
 
 import { t, translate } from '../core/i18n.js'
-import { createSite, deleteMission, state, toast, update } from '../core/store.js'
+import { createSite, deleteMission, saveScan, state, toast, update } from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { button } from '../ui/widgets.js'
 
@@ -63,6 +63,49 @@ function siteDialog() {
     toastView())
 }
 
+// Kaydedince pencere kapanmaz, sırada ne olduğunu söyler
+let savedScan = ''
+function closeScanDialog() {
+  savedScan = ''
+  closeDialog()
+}
+
+function scanDialog() {
+  return h('dialog', { key: 'scan', onclose: closeScanDialog },
+    savedScan ? h('div', { key: 'saved', class: 'saved' },
+      h('h2', null, t('scan.saved', { site: savedScan })),
+      h('p', null, t('scan.next')),
+      h('code', null, `ros2 launch kasva_bringup warehouse.launch.py site:="${savedScan.replace(/["$`]/g, '\\$&')}"`),
+      h('p', { class: 'hint' }, t('scan.next_hint')),
+      h('div', { class: 'row end' },
+        button(t('common.close'), closeScanDialog, { kind: 'primary' })))
+    : h('form', {
+      key: 'form',
+      onsubmit: async event => {
+        event.preventDefault()
+        const name = event.target.elements.name.value
+        sending = true
+        update()
+        try {
+          savedScan = await saveScan(name)
+          toast(null)
+        } catch (error) {
+          toast(error.notice)
+        }
+        sending = false
+        update()
+      },
+    },
+      h('h2', null, t('scan.save')),
+      h('label', { for: 'scan-name' }, t('site.name')),
+      h('input', { id: 'scan-name', name: 'name', required: true, maxlength: 60, autocomplete: 'off' }),
+      h('p', { class: 'hint' }, t('scan.save_hint')),
+      h('div', { class: 'row end' },
+        button(t('common.cancel'), closeScanDialog),
+        h('button', { class: 'button primary', disabled: sending }, t('site.create')))),
+    toastView())
+}
+
 // Açık pencere her şeyin üstündedir; uyarı onun içinde çizilmezse görünmez
 const toastView = () => state.toast
   && h('div', { key: 'toast', class: 'toast', role: 'alert', onclick: () => toast(null) }, translate(state.toast))
@@ -70,5 +113,6 @@ const toastView = () => state.toast
 export const dialogs = () => [
   state.dialog === 'delete' && deleteDialog(),
   state.dialog === 'site' && siteDialog(),
+  state.dialog === 'scan' && scanDialog(),
   !state.dialog && toastView(),
 ]

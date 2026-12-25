@@ -37,6 +37,15 @@ def test_everything_survives_reopening(site):
     assert again.load_mission('Taşı') == Mission([Step('pick', 'A'), Step('drop', 'B')], True)
 
 
+def test_scanned_site_remembers_its_world(site):
+    Site.create(site.path.parent, 'Taranan', site.map_file, {'world': 'obstacles'})
+    again = Site(site.path.parent, 'Taranan')
+    assert again.simulation == {'world': 'obstacles'}
+    again.set_point('A', Point(1.0, 0.0))       # nokta eklemek dünyayı silmez
+    assert reopen(again).simulation == {'world': 'obstacles'}
+    assert site.simulation == {}
+
+
 def test_renaming_a_point_updates_missions(site):
     site.rename_point('A', 'Rampa')
     again = reopen(site)

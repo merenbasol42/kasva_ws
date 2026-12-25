@@ -15,7 +15,17 @@ slam_toolbox:
     # Robot bu kadar ilerleyince ya da dönünce haritaya yeni tarama eklenir
     minimum_travel_distance: 0.2  # m
     minimum_travel_heading: 0.2   # rad
+    # Kapalıyken yalnızca ilerlemeye bakılır, olduğu yerde dönen robot hiçbir şey eklemezdi
+    check_min_dist_and_heading_precisely: true
     minimum_time_interval: 0.2    # s
+
+    # Tarama haritaya oturtulurken aranan yer. Lidar gürültüsüz sayılacak kadar iyidir: varsayılan
+    # 10 cm'lik bulanıklıkla harita her dönüşte biraz yatıyordu (1 derece)
+    correlation_search_space_smear_deviation: 0.03   # m
+    # Uzun duvar boyunca yer belirsizdir, orada odometriden uzaklaşmak daha çok cezalandırılır.
+    # Varsayılan 0.5 ile harita koridorda 30 cm kayıyordu
+    distance_variance_penalty: 0.1
+    minimum_distance_penalty: 0.1
 
     # Aynı yere dönünce konum en çok bunun yarısı kadar düzeltilir. Odometri iyi olduğu
     # için küçük: varsayılan 8 m ile benzeyen iki raf karışıyor, harita kayıyordu

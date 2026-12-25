@@ -1,4 +1,4 @@
-"""Gateway'in ROS bağlantısı: robotun yeri, rota, görev durumu, sensörler ve komutlar."""
+"""Gateway'in ROS bağlantısı: robotun yeri, rota, görev durumu, harita, sensörler ve komutlar."""
 
 import asyncio
 import json
@@ -11,7 +11,7 @@ from kasva_control.heading_planner import scan_to_points, transform
 from kasva_control.missions import SiteError
 from kasva_interfaces.msg import MissionStatus
 from kasva_interfaces.srv import StartMission
-from nav_msgs.msg import Path
+from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
@@ -39,6 +39,7 @@ class RosLink(Node):
         super().__init__('gateway')
         self.sites_dir = self.declare_parameter('sites_dir', '').value
         self.site = self.declare_parameter('site', '').value
+        self.world = self.declare_parameter('world', '').value  # Gazebo dünyası
         self.port = self.declare_parameter('port', 8080).value
         self.pin = self.declare_parameter('pin', '').value
         self.last_stamp = None
@@ -55,15 +56,17 @@ class RosLink(Node):
         self.executor_.add_node(self)
         self.thread = threading.Thread(target=self.executor_.spin, daemon=True)
 
-    def listen(self, on_status, on_path, on_scan, on_camera):
+    def listen(self, on_status, on_path, on_map, on_scan, on_camera):
         """Dinlemeye başlar. Geri çağrılar, bunu çağıran asyncio döngüsünde çalışır."""
         loop = asyncio.get_running_loop()
         self.on_scan = lambda points: loop.call_soon_threadsafe(on_scan, points)
         self.on_camera = lambda data: loop.call_soon_threadsafe(on_camera, data)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(
             MissionStatus, 'mission/status',
-            lambda msg: loop.call_soon_threadsafe(on_status, msg),
-            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            lambda msg: loop.call_soon_threadsafe(on_status, msg), latched)
+        self.create_subscription(
+            OccupancyGrid, 'map', lambda msg: loop.call_soon_threadsafe(on_map, msg), latched)
         self.create_subscription(
             Path, 'plan', lambda msg: loop.call_soon_threadsafe(on_path, msg), 1)
         self.thread.start()

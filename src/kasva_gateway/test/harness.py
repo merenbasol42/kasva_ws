@@ -16,7 +16,7 @@ from kasva_gateway.library import Library  # noqa: E402
 from kasva_gateway.ros_link import RosLink  # noqa: E402
 from kasva_interfaces.msg import MissionStatus  # noqa: E402
 from kasva_interfaces.srv import StartMission  # noqa: E402
-from nav_msgs.msg import Path  # noqa: E402
+from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
 from PIL import Image  # noqa: E402
 import rclpy  # noqa: E402
 from rclpy.node import Node  # noqa: E402
@@ -43,9 +43,9 @@ class FakeRunner(Node):
         self.accept = True
         self.create_service(StartMission, 'mission/start', self.on_start)
         self.create_service(Trigger, 'mission/stop', self.on_stop)
-        self.status_pub = self.create_publisher(
-            MissionStatus, 'mission/status',
-            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.status_pub = self.create_publisher(MissionStatus, 'mission/status', latched)
+        self.map_pub = self.create_publisher(OccupancyGrid, 'map', latched)
         self.path_pub = self.create_publisher(Path, 'plan', 1)
         self.driven = []        # elle sürüş komutları: (hız, dönüş)
         self.create_subscription(
@@ -91,6 +91,18 @@ class FakeRunner(Node):
         fields['message'] = to_json(message(code, **(values or {})))
         self.status_pub.publish(MissionStatus(
             **{'site': 'depo', 'step': -1, 'resume_step': -1, **fields}))
+
+    def scan(self):
+        """Harita taramaya geçer: robot hiçbir depoda değildir."""
+        self.report('runner.scanning', site='', scanning=True)
+
+    def map(self, *rows, x=-1.0, y=-2.0):
+        """SLAM'in haritası. İlk satır en küçük y'dir; -1 bilinmiyor, 0 boş, 100 dolu."""
+        grid = OccupancyGrid(data=[cell for row in rows for cell in row])
+        grid.info.resolution = 0.05
+        grid.info.height, grid.info.width = len(rows), len(rows[0])
+        grid.info.origin.position.x, grid.info.origin.position.y = x, y
+        self.map_pub.publish(grid)
 
     def move(self, x):
         tf = TransformStamped()
@@ -177,11 +189,13 @@ def installed(folder):
 def scenario(sites, test):
     """Eşzamansız testi robotla birlikte çalıştırır."""
     async def run():
-        rclpy.init(args=['--ros-args', '-p', f'sites_dir:={sites}', '-p', 'site:=depo'])
+        rclpy.init(args=['--ros-args', '-p', f'sites_dir:={sites}', '-p', 'site:=depo',
+                         '-p', 'world:=obstacles'])
         link, runner = RosLink(), FakeRunner()
         link.executor_.add_node(runner)
         gateway = server.Gateway(Library(link.sites_dir), link, PIN, link.site, installed(sites.parent))
-        link.listen(gateway.on_status, gateway.on_path, gateway.on_scan, gateway.on_camera)
+        link.listen(gateway.on_status, gateway.on_path, gateway.on_map, gateway.on_scan,
+                    gateway.on_camera)
         http = HTTPServer(gateway.application())
         socket, port = bind_unused_port()
         http.add_sockets([socket])

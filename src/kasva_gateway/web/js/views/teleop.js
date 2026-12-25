@@ -2,12 +2,13 @@
 
 import { t } from '../core/i18n.js'
 import {
-  canDrive, drive, lift, online, onLost, running, state, stop, update,
+  canDrive, drive, lift, online, onLost, running, scanning, state, stop, update,
 } from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { icon } from '../ui/icons.js'
 import { button, decimal, statusLine } from '../ui/widgets.js'
 import { lidarButton, miniMap } from './map/map.js'
+import { saveScanButton } from './scan.js'
 
 const PERIOD = 100          // ms; komut kesilince robot kendisi durur (manual_timeout)
 const CAMERA_SILENCE = 2000
@@ -197,7 +198,7 @@ export function teleopPage() {
     h('main', { class: 'stage' },
       camera(),
       miniMap(),
-      h('div', { class: 'stage-tools' }, lidarButton())),
+      h('div', { class: 'stage-tools' }, lidarButton(), scanning() && saveScanButton())),
     h('section', { class: 'controls', 'aria-label': t('drive.manual') },
       drivingPad(),
       h('div', { class: 'middle' },

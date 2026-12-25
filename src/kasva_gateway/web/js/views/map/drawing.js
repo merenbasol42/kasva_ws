@@ -101,36 +101,46 @@ export const drawScan = () => {
 
 // Koyu modda zemin koyu, duvarlar açık olur. Görüntü bir kez çevrilir: her karede
 // uygulanan bir süzgeç haritayı kaydırırken cihazı yorardı.
-let night = { png: '', href: '' }
-function mapImage(png) {
-  const original = `data:image/png;base64,${png}`
-  if (!dark())
-    return original
-  if (night.png !== png) {
-    const made = night = { png, href: '' }
-    const image = new Image()
-    image.onload = () => {
-      const canvas = document.createElement('canvas')
-      canvas.width = image.width
-      canvas.height = image.height
-      const paint = canvas.getContext('2d')
-      paint.drawImage(image, 0, 0)
-      for (const [mode, color] of [['difference', '#fff'], ['lighter', '#222c37']]) {
-        paint.globalCompositeOperation = mode
-        paint.fillStyle = color
-        paint.fillRect(0, 0, canvas.width, canvas.height)
-      }
-      made.href = canvas.toDataURL()
-      update()
-    }
-    image.src = original
+function inverted(image) {
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const paint = canvas.getContext('2d')
+  paint.drawImage(image, 0, 0)
+  for (const [mode, color] of [['difference', '#fff'], ['lighter', '#222c37']]) {
+    paint.globalCompositeOperation = mode
+    paint.fillStyle = color
+    paint.fillRect(0, 0, canvas.width, canvas.height)
   }
-  return night.href
+  return canvas.toDataURL()
 }
 
-export function drawMap(map) {
-  const href = map && mapImage(map.png)
-  return href && s('image', {
+// { map, night, href }. Yenisi açılana kadar eskisi kalır: taranan harita büyürken yanıp sönmesin
+let shown = null, loading = null
+function prepared(map) {
+  const night = dark()
+  if (![shown, loading].some(made => made?.map === map && made.night === night)) {
+    const made = loading = { map, night, href: `data:image/png;base64,${map.png}` }
+    const image = new Image()
+    image.onload = () => {
+      if (made !== loading)
+        return      // bu arada daha yenisi geldi
+      if (night)
+        made.href = inverted(image)
+      shown = made
+      update()
+    }
+    image.src = made.href
+  }
+  return shown?.map.site === map.site ? shown : null
+}
+
+export function drawMap(latest) {
+  const ready = latest && prepared(latest)
+  if (!ready)
+    return null
+  const { map, href } = ready
+  return s('image', {
     key: map.site, href, preserveAspectRatio: 'none',
     x: sx(map.x), y: sy(map.y + map.height * map.resolution),
     width: map.width * map.resolution * view.zoom, height: map.height * map.resolution * view.zoom,

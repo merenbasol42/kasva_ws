@@ -1,7 +1,7 @@
 // Harita bölümü ve teleoperasyon sayfasının köşesindeki küçük harita
 
 import { t } from '../../core/i18n.js'
-import { addPoint, here, online, state, toggleLidar, update } from '../../core/store.js'
+import { addPoint, here, online, scanShown, state, toggleLidar, update } from '../../core/store.js'
 import { h, s } from '../../ui/dom.js'
 import { button } from '../../ui/widgets.js'
 import {
@@ -51,11 +51,10 @@ export function mapView() {
   show(main)
   const { map } = state
   if (map && map !== view.map) {
-    const same = view.map && ['site', 'width', 'height', 'resolution', 'x', 'y']
-      .every(key => view.map[key] === map[key])
+    const same = view.map?.site === map.site
     view.map = map
-    if (!same)
-      fit()     // yeniden bağlanınca kullanıcının bakışı bozulmasın
+    if (!same || view.fitted)
+      fit()     // yeniden bağlanınca ya da taranan harita büyüyünce kullanıcının bakışı bozulmasın
   }
   const placed = (gesture?.kind === 'add' || gesture?.kind === 'measure') && gesture.point
   const measuring = gesture?.kind === 'measure'
@@ -74,13 +73,13 @@ export function mapView() {
       }, pointShape(placed, true)),
       drawRobot(), drawScan(), drawMeasure()),
     h('div', { class: 'tools' },
-      button(state.adding ? t('common.cancel') : t('point.add'),
+      !scanShown() && button(state.adding ? t('common.cancel') : t('point.add'),
              () => { state.adding = !state.adding; state.point = ''; update() },
              {
                icon: state.adding ? 'close' : 'add_location_alt',
                disabled: !online() || !state.site, 'aria-pressed': String(state.adding),
              }),
-      button(t('point.add_robot'), () => addPoint(state.pose), {
+      !scanShown() && button(t('point.add_robot'), () => addPoint(state.pose), {
         icon: 'my_location', disabled: !online() || !state.pose || !here(),
         title: t('point.add_robot_hint'),
       }),
@@ -90,6 +89,7 @@ export function mapView() {
         button('', () => zoomCenter(0.8), { kind: 'zoom', icon: 'remove', 'aria-label': t('map.zoom_out') }),
         button('', () => zoomCenter(1.25), { kind: 'zoom', icon: 'add', 'aria-label': t('map.zoom_in') }),
         button(t('map.fit'), fit, { icon: 'fit_screen' }))),
+    scanShown() && !map && h('p', { class: 'tip' }, t('scan.waiting')),
     state.adding && h('p', { class: 'tip' }, t('point.press_hint')),
     measuring && !placed && h('p', { class: 'tip' }, t('point.measure_hint')),
     pointCard())

@@ -9,10 +9,10 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
   dosyaları), `rack.py` (rafı bulma), `line_follower.py` + `line_detection.py`,
   `obstacle_avoider.py` + `heading_planner.py`
 - `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
-  `library.py` (depo düzenleme), `site_map.py` (harita)
+  `library.py` (depo düzenleme), `site_map.py` (harita, taranan harita)
 - `kasva_gateway/web/`: `style.css`, `lang/` (metinler), `js/app.js` (iskelet). `js/` altında üstteki
   alttakini kullanır, tersi olmaz:
-  - `views/`: `missions.js`, `teleop.js`, `header.js`, `playbar.js`, `dialogs.js`, `login.js`;
+  - `views/`: `missions.js`, `teleop.js`, `scan.js` (harita tarama), `header.js`, `playbar.js`, `dialogs.js`, `login.js`;
     `map/`: `map.js` (bölüm), `view.js` (yer ve yakınlık), `gestures.js`, `drawing.js`, `point-card.js`
   - `ui/`: `widgets.js` (ortak parçalar), `dom.js`, `icons.js`, `theme.js`
   - `core/`: `store.js` (durum ve komutlar), `link.js` (bağlantı), `i18n.js` (dil seçimi)

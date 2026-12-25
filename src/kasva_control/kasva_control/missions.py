@@ -127,7 +127,7 @@ class Site:
             raise SiteError('error.points_corrupt', site=self.name) from error
 
     @classmethod
-    def create(cls, root, name, map_yaml):
+    def create(cls, root, name, map_yaml, simulation=None):
         """Haritayı yeni bir klasöre kopyalayıp boş bir depo açar."""
         path = Path(root) / clean_name(name)
         if path.exists():
@@ -143,7 +143,9 @@ class Site:
         except OSError as error:
             raise SiteError('error.site_not_created', error=error.strerror) from error
         write_yaml(path / 'harita.yaml', {**info, 'image': f'harita{image.suffix}'})
-        write_yaml(path / 'site.yaml', {'map': 'harita.yaml', 'points': {}})
+        write_yaml(path / 'site.yaml', {
+            'map': 'harita.yaml', **({'simulation': simulation} if simulation else {}),
+            'points': {}})
         return cls(root, path.name)
 
     # Noktalar

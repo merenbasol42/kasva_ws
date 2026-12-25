@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import io
+import itertools
 import json
 
 from harness import PIN, REFUSAL, scenario
@@ -201,6 +202,105 @@ def test_robot_is_driven_and_lifted_by_hand(sites, monkeypatch):
         assert (await device.ask('drive', speed=0, turn=0))['ok']   # durmak için geç değildir
         await asyncio.sleep(0.2)
         assert runner.driven == [(0.3, -0.5), (0.0, 0.0)]
+    scenario(sites, test)
+
+
+SMALL = [[0, 0, 100]] * 2
+GROWN = [[-1, 0, 0, 100]] * 3
+
+
+def test_scan_grows_and_is_saved_as_a_site(sites, monkeypatch):
+    async def test(robot):
+        runner, device = robot.runner, await robot.device()
+        monkeypatch.setattr(server, 'MAP_PERIOD', 0.2)
+        reply = await device.ask('save_scan', name='Oda')
+        assert reply['message']['code'] == 'error.not_scanning'
+        runner.map(*SMALL)      # depodayken /map deponun haritasıdır, taranan harita değil
+        await asyncio.sleep(0.2)
+
+        # Tarama çalışırken başlar; cihaz deposunda kalır, isterse taranan haritaya geçer
+        runner.scan()
+        await device.until(lambda latest: latest['status']['scanning'])
+        assert device.latest['sites']['robot_site'] == ''
+        reply = await device.ask('save_scan', name='Oda')
+        assert reply['message']['code'] == 'error.no_scan_map'
+        del device.latest['map']
+        assert (await device.ask('open_site', site=''))['ok']
+        assert 'map' not in device.latest       # henüz yok
+
+        runner.map(*SMALL)
+        await device.until(lambda latest: 'map' in latest)
+        view = dict(device.latest['map'])
+        image = Image.open(io.BytesIO(base64.b64decode(view.pop('png'))))
+        assert list(image.getdata()) == [254, 254, 0] * 2
+        assert view == {'type': 'map', 'site': '', 'width': 3, 'height': 2,
+                        'resolution': 0.05, 'x': -1.0, 'y': -2.0}
+
+        # Sonradan bağlanan o anki haritayı alır. Başka depoya bakana taranan harita gitmez
+        late, other = await robot.device(login=False), await robot.device(login=False)
+        for each in (late, other):
+            assert (await each.ask('login', pin=PIN))['ok']
+            await each.until(lambda latest: 'map' in latest)
+            assert each.latest['map']['width'] == 3
+        assert (await other.ask('open_site', site='depo'))['ok']
+        runner.map(*GROWN, x=-1.05)
+        await device.until(lambda latest: latest['map']['width'] == 4)
+        await late.until(lambda latest: latest['map']['width'] == 4)
+        await other.ask('stop')
+        assert other.latest['map']['width'] == 200
+
+        for name, code in (('depo', 'site_exists'), ('', 'name_empty'), ('a/b', 'name_invalid')):
+            reply = await device.ask('save_scan', name=name)
+            assert reply['message']['code'] == f'error.{code}'
+        assert (await device.ask('save_scan', name=' Oda '))['result'] == 'Oda'
+        await other.until(lambda latest: latest['sites']['sites'] == ['Oda', 'depo'])
+        assert Site(sites, 'Oda').simulation == {'world': 'obstacles'}
+        assert (await device.ask('open_site', site='Oda'))['ok']
+        assert (device.latest['map']['site'], device.latest['map']['width']) == ('Oda', 4)
+
+        # Tarama biter, robot kaydedilen depoya geçer
+        runner.report(site='Oda')
+        await other.until(lambda latest: not latest['status']['scanning'])
+        assert other.latest['sites']['robot_site'] == 'Oda'
+        assert (await other.ask('open_site', site=''))['ok']
+        assert other.latest['site']['site'] == 'Oda'
+    scenario(sites, test)
+
+
+def test_scanned_map_is_sent_only_when_it_changes(sites, monkeypatch):
+    async def test(robot):
+        runner = robot.runner
+        monkeypatch.setattr(server, 'MAP_PERIOD', 0.3)
+        device = await robot.device()
+        runner.scan()
+        await device.until(lambda latest: latest['status']['scanning'])
+        await device.ask('open_site', site='')
+
+        async def maps(rows, seconds):
+            """SLAM'den sürekli harita gelirken cihaza kaç harita gider."""
+            count, end = 0, asyncio.get_running_loop().time() + seconds
+            while asyncio.get_running_loop().time() < end:
+                runner.map(*next(rows))
+                await asyncio.sleep(0.02)
+                # Bekleyen iletileri tüketmek için hemen yanıtlanan bir komut
+                number = device.write('watch', sensors=[])
+                while (data := await device.read()).get('id') != number:
+                    count += data['type'] == 'map'
+            return count
+        assert await maps(itertools.repeat(SMALL), 1.0) == 1
+        assert 2 <= await maps(([[0] * n] for n in itertools.count(1)), 1.2) <= 5
+    scenario(sites, test)
+
+
+def test_scan_survives_a_silent_runner(sites):
+    async def test(robot):
+        device = await robot.device()
+        robot.runner.scan()
+        await device.until(lambda latest: latest['status']['scanning'])
+        robot.link.executor_.remove_node(robot.runner)
+        robot.runner.destroy_node()
+        await device.until(lambda latest: not latest['status']['connected'])
+        assert device.latest['status']['scanning'] is True
     scenario(sites, test)
 
 

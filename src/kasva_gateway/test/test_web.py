@@ -350,6 +350,132 @@ def test_new_site_is_created_and_opened(sites):
     scenario(sites, test)
 
 
+def room(size):
+    """Duvarla çevrili kare oda, SLAM'in haritası olarak."""
+    wall = [100] * size
+    return [wall, *([[100, *[0] * (size - 2), 100]] * (size - 2)), wall]
+
+
+async def scanning(robot, page, size=60):
+    """Taramayı başlatır ve ilk harita ekrana gelene kadar bekler."""
+    robot.runner.scan()
+    await expect(page.locator('.now')).to_contain_text('Harita taranıyor')
+    await expect(page.locator('.map image')).to_have_count(0)
+    robot.runner.map(*room(size))
+    await expect(page.locator('.map image')).to_be_visible()
+
+
+def test_map_grows_on_the_screen_while_scanning(sites):
+    async def test(robot):
+        async with opened(robot) as page, filming(robot):
+            # Sayfa açıkken başlar: herkes robotla birlikte taranan haritaya geçer
+            await scanning(robot, page)
+            site, image = page.get_by_label('Depo', exact=True), page.locator('.map image')
+            await expect(site).to_have_value('')
+            await expect(site.locator('option:checked')).to_have_text('Harita taranıyor')
+            await expect(page.locator('.point')).to_have_count(0)
+            await expect(page.locator('.map .robot')).to_be_visible()
+            await expect(page.locator('.map .scan')).to_have_count(1)
+            await expect(page.locator('.guide')).to_be_visible()
+            for name in ('Nokta ekle', 'Robotun yerini ekle', 'Yeni görev'):
+                await expect(button(page, name)).to_have_count(0)
+            await expect(page.get_by_role('button', name=re.compile('^Başlat'))).to_have_count(0)
+
+            async def width():
+                return (await image.bounding_box())['width']
+
+            async def grow(size):
+                """Harita büyür; kapladığı yeni genişliği (piksel) verir."""
+                before = await image.get_attribute('href')
+                robot.runner.map(*room(size))
+                await expect(image).not_to_have_attribute('href', before)
+                return await width()
+            # Dokunulmadıysa ekrana sığmayı sürdürür
+            fitted = await width()
+            assert await grow(120) == pytest.approx(fitted, rel=0.05)
+
+            # Yakınlaştırıldıysa ölçek ve robotun ekrandaki yeri değişmez, harita dışa büyür
+            await button(page, 'Yakınlaştır').click()
+            await drag(page, (400, 400), (460, 430))
+            zoomed, robot_at = await width(), await middle(page.locator('.map .robot'))
+            assert await grow(180) == pytest.approx(zoomed * 1.5, rel=0.01)
+            assert await middle(page.locator('.map .robot')) == pytest.approx(robot_at, abs=1)
+
+            # Yeniden bağlanan sayfa o anki haritayı alır
+            await page.reload()
+            await expect(image).to_be_visible()
+            await expect(page.locator('.guide')).to_be_visible()
+    scenario(sites, test)
+
+
+def test_scan_is_saved_and_the_next_step_is_told(sites):
+    async def test(robot):
+        async with opened(robot) as page, filming(robot):
+            await scanning(robot, page)
+            await button(page, 'Teleoperasyon').click()
+            await expect(page.locator('.mini image')).to_be_visible()
+            await expect(page.locator('.mini .robot')).to_be_visible()
+            await expect(button(page, 'İleri')).to_be_enabled()
+            await expect(page.locator('.now')).to_contain_text('Harita taranıyor')
+
+            await button(page, 'Haritayı kaydet').click()
+            name = page.get_by_label('Deponun adı')
+            await name.fill('depo')
+            await page.keyboard.press('Enter')
+            await expect(page.get_by_role('alert')).to_contain_text('zaten var')
+            await name.fill('Arka oda')
+            await button(page, 'Depoyu oluştur').click()
+            await expect(page.locator('dialog h2')).to_have_text('“Arka oda” kaydedildi')
+            await expect(page.locator('dialog code')).to_have_text(
+                'ros2 launch kasva_bringup warehouse.launch.py site:="Arka oda"')
+            await expect(page.get_by_role('alert')).to_have_count(0)
+            assert list_sites(sites) == ['Arka oda', 'depo']
+            await button(page, 'Kapat').click()
+            await expect(page.locator('dialog')).to_have_count(0)
+
+            # Kayıtlı depo tarama sürerken düzenlenir ama oynatılamaz
+            await button(page, 'Görevler').click()
+            site = page.get_by_label('Depo', exact=True)
+            await site.select_option('depo')
+            await expect(page.locator('.point')).to_have_count(2)
+            await expect(page.locator('.now')).to_contain_text('yeni bir harita tarıyor')
+            await expect(button(page, 'Başlat: Taşı')).to_be_disabled()
+            await site.select_option('Harita taranıyor')
+            await expect(page.locator('.guide')).to_be_visible()
+            await expect(page.locator('.map image')).to_be_visible()
+
+            # Tarama bitip robot depoya geçince sayfa da geçer
+            robot.runner.report(site='Arka oda')
+            await expect(site).to_have_value('Arka oda')
+            await expect(page.locator('.guide')).to_have_count(0)
+            await expect(button(page, 'Yeni görev')).to_be_enabled()
+    scenario(sites, test)
+
+
+@pytest.mark.parametrize('width, height', [(360, 640), (375, 667), (667, 375)])
+def test_scanning_fits_a_phone(sites, width, height):
+    async def test(robot):
+        options = {**PHONE, 'viewport': {'width': width, 'height': height}}
+        async with opened(robot, options) as page, filming(robot):
+            await scanning(robot, page)
+            await page.get_by_role('tab', name='Görevler').tap()
+            await expect(page.locator('.guide')).to_be_visible()
+            for language, save in (('tr', 'Haritayı kaydet'), ('en', 'Save map')):
+                await page.locator('.language').select_option(language)
+                for tab in (0, 1, 2):
+                    await page.get_by_role('tab').nth(tab).tap()
+                    await expect(button(page, save)).to_be_in_viewport(ratio=1)
+                    assert await clipped_labels(page) == []
+                # Düğmeler küçük haritanın üstüne binmesin
+                tools = await page.locator('.stage-tools').bounding_box()
+                mini = await page.locator('.mini').bounding_box()
+                assert (tools['x'] + tools['width'] <= mini['x']
+                        or tools['y'] >= mini['y'] + mini['height'])
+            await button(page, 'Save map').tap()
+            await expect(button(page, 'Create warehouse')).to_be_in_viewport(ratio=1)
+    scenario(sites, test)
+
+
 def test_phone_is_used_with_a_finger(sites):
     async def test(robot):
         async with opened(robot, PHONE) as page:

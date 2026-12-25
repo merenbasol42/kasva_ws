@@ -34,7 +34,8 @@ girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN de
 | `op` | Alanlar | `result` |
 |---|---|---|
 | `login` | `pin` | `{"protocol": 2}` |
-| `open_site` | `site` | |
+| `open_site` | `site`; boş metin robotun bulunduğu yeri açar | |
+| `save_scan` | `name` | yeni deponun adı |
 | `add_point` | `x`, `y`, `yaw`, `name` (isteğe bağlı) | noktanın adı |
 | `set_point` | `name`, `x`, `y`, `yaw` | |
 | `rename_point` | `name`, `new_name` | düzeltilmiş ad |
@@ -72,6 +73,21 @@ bırakılınca `speed` ve `turn` 0 gönderilmelidir. Komut yarım saniye kesilir
 Hız, robotun sınırını (`warehouse.yaml`) aşamaz. `time` burada en çok 1,5 saniye eski olabilir;
 durduran `drive` için hiç bakılmaz. Asansör hareket ederken sürüş komutları uygulanmaz.
 
+### Harita tarama
+
+`status` içindeki `scanning` true ise robot yeni bir haritayı taramaktadır: hiçbir depoda değildir
+(`site` ve `robot_site` boştur), elle sürülür, görev başlatmaz (`error.scanning`). Bu değer bağlantı
+sürerken de değişebilir. Değişince cihaz `open_site` komutunu boş `site` ile göndererek robotun yeni
+yerine geçmelidir; tarama başladıysa taranan harita, bittiyse robotun deposu açılır.
+
+Taranan haritaya bakan cihaza harita `site` alanı boş bir `map` iletisiyle gelir ve büyüdükçe,
+en çok saniyede bir yinelenir; değişmedikçe gönderilmez. `x`, `y`, `width` ve `height` de değişebilir,
+haritadaki bir yerin koordinatı aynı kalır. SLAM ilk haritayı çıkarana kadar `map` gelmez. Taranan
+haritanın noktaları ve görevleri yoktur, `site` iletisi de gelmez. Başka bir depo açan cihaza
+taranan harita gönderilmez.
+
+`save_scan` haritayı o anki haliyle yeni depo yapar. Tarama sürer, robot yer değiştirmez.
+
 ### Yeni depo
 
 Harita büyük olabileceği için ayrı bir HTTP isteğiyle gönderilir, `stop` arkasında beklemez:
@@ -81,15 +97,15 @@ Harita büyük olabileceği için ayrı bir HTTP isteğiyle gönderilir, `stop` 
 
 ## Bildirimler (robottan cihaza)
 
-Girişten sonra hepsi bir kez gönderilir ve robotun bulunduğu depo açılır; sonra değiştikçe
-yeniden gelir. Her ileti o türün tam halidir, öncekinin yerine geçer.
+Girişten sonra hepsi bir kez gönderilir ve robotun bulunduğu depo (taranıyorsa harita) açılır;
+sonra değiştikçe yeniden gelir. Her ileti o türün tam halidir, öncekinin yerine geçer.
 
 | `type` | Alanlar |
 |---|---|
-| `sites` | `sites`: depo adları, `robot_site`: robotun bulunduğu |
-| `map` | `site`, `png` (base64), `width`, `height` (piksel), `resolution` (m/piksel), `x`, `y`: sol alt köşenin yeri. Depo açılınca gelir |
+| `sites` | `sites`: depo adları, `robot_site`: robotun bulunduğu, harita taranırken boş |
+| `map` | `site`, `png` (base64), `width`, `height` (piksel), `resolution` (m/piksel), `x`, `y`: sol alt köşenin yeri. Depo açılınca, taranan haritada (`site` boş) değiştikçe gelir |
 | `site` | `site`, `points`: `[{name, x, y, yaw}]`, `missions`: aşağıda |
-| `status` | `connected`: görev yürütücü çalışıyor mu, `state`: `idle`, `running`, `succeeded`, `failed`, `stopped`; `site`, `mission`, `step`, `resume_step`, `round`, `loaded`, `message` |
+| `status` | `connected`: görev yürütücü çalışıyor mu, `state`: `idle`, `running`, `succeeded`, `failed`, `stopped`; `site`, `mission`, `step`, `resume_step`, `round`, `loaded`, `scanning`, `message` |
 | `robot` | `pose`: `{x, y, yaw}`, bilinmiyorsa `null`; `time`: robotun saati (s) |
 | `path` | `points`: `[[x, y], ...]`, rota yoksa boş |
 | `scan` | `points`: `[[x, y], ...]`, lidarın o an gördüğü noktalar. Saniyede 10 kez |

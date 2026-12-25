@@ -40,6 +40,22 @@ export default {
   'site.sending': 'Sending…',
   'site.create': 'Create warehouse',
 
+  // Harita tarama
+  'scan.title': 'New map',
+  'scan.active': 'Scanning a map',
+  'scan.waiting': 'Waiting for the first map',
+  'scan.guide_drive': 'Drive the robot slowly on the Teleoperation page. The map grows as you go.',
+  'scan.guide_turn':
+    'The lidar only sees ahead. Make a full turn on the spot in every room and at the end of aisles.',
+  'scan.guide_racks':
+    'Keep movable racks out of the area, they are mapped like walls. The robot does not stop at obstacles by itself.',
+  'scan.guide_save': 'When no grey area is left, press “Save map”.',
+  'scan.save': 'Save map',
+  'scan.save_hint': 'The map becomes a new warehouse. Scanning continues; you can save again under another name.',
+  'scan.saved': '“{site}” saved',
+  'scan.next': 'To run the robot in this warehouse, close the simulation and start it with this command:',
+  'scan.next_hint': 'Then add points and missions. Scanning continues until you close it.',
+
   // Oynatma ve durum satırı
   'play.start': 'Start',
   'play.start_mission': 'Start: {mission}',
@@ -52,6 +68,7 @@ export default {
   'play.not_ready': 'The robot is not ready.',
   'play.not_ready_can_edit': 'The robot is not ready. You can still edit missions.',
   'play.robot_elsewhere': 'The robot is in warehouse “{site}”. Open it to run missions.',
+  'play.robot_scanning': 'The robot is scanning a new map. Missions can run after scanning ends.',
 
   // Görevler
   'mission.default_name': 'Mission',  // yeni görevin adı: Mission 1, Mission 2...
@@ -156,6 +173,9 @@ export default {
   'error.mission_running': "Mission '{mission}' is running, stop it first",
   'error.robot_elsewhere': "The robot is not in warehouse '{site}' but in '{robot_site}'",
   'error.at_step': 'Step {step}: {reason}',
+  'error.scanning': 'Missions cannot be started while a map is being scanned',
+  'error.not_scanning': 'No map is being scanned',
+  'error.no_scan_map': 'There is no map yet. Try again once the robot is up',
   'error.lift_moving': 'The lift is moving, try again when it stops',
   'error.no_lift_data': 'No data from the lift',
   'error.no_site_open': 'Open a warehouse first',
@@ -211,6 +231,7 @@ export default {
 
   // Görev yürütücünün durumu
   'runner.idle': 'Waiting for a mission',
+  'runner.scanning': 'Drive the robot by hand around the area',
   'runner.starting': 'Starting',
   'runner.waiting_for_data': 'Waiting for position and sensor data',
   'runner.waiting': 'Waiting {seconds} seconds',

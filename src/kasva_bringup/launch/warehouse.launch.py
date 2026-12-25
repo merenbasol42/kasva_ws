@@ -5,6 +5,10 @@ Arayüzün adresi ve PIN'i çıktıya yazılır.
     ros2 launch kasva_bringup warehouse.launch.py
     ros2 launch kasva_bringup warehouse.launch.py mission:="Git gel"
     ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,amcl
+
+Yeni bir haritayı elle sürerek taramak için (arayüzden depo olarak kaydedilir):
+
+    ros2 launch kasva_bringup warehouse.launch.py scan:=true
 """
 
 from pathlib import Path
@@ -46,12 +50,21 @@ def start(context):
         show_only([name.strip() for name in argument('logs').split(',')])
 
     sites_dir = Path(argument('sites_dir')).expanduser().resolve()
-    try:
-        site = Site(sites_dir, argument('site'))
-    except SiteError as error:
-        raise RuntimeError(
-            f"Depo açılamadı: {error}. Klasördeki depolar: {', '.join(list_sites(sites_dir))}"
-        ) from error
+    scanning = argument('scan') == 'true'
+    if scanning:
+        if argument('mission'):
+            raise RuntimeError('Harita taranırken görev başlatılamaz: mission verilmemeli')
+        # Harita SLAM ile çıkar. Raf konmaz, yoksa haritaya engel olarak işlenirdi
+        name, map_file, simulation = '', '', {}
+    else:
+        try:
+            site = Site(sites_dir, argument('site'))
+        except SiteError as error:
+            raise RuntimeError(
+                f'Depo açılamadı: {error}. '
+                f"Klasördeki depolar: {', '.join(list_sites(sites_dir))}") from error
+        name, map_file, simulation = site.name, str(site.map_file), site.simulation
+    world = argument('world') or simulation.get('world', 'warehouse')
     rack_model = Path(
         get_package_share_directory('kasva_gazebo'), 'models', 'load_rack', 'model.sdf')
 
@@ -62,14 +75,14 @@ def start(context):
             name=f'spawn_rack_{index}',
             arguments=['-file', str(rack_model), '-name', f'load_rack_{index}',
                        '-x', str(x), '-y', str(y), '-z', '0.005', '-Y', str(yaw)],
-        ) for index, (x, y, yaw) in enumerate(site.simulation.get('racks', []), 1)]
+        ) for index, (x, y, yaw) in enumerate(simulation.get('racks', []), 1)]
 
     return [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(SHARE / 'launch' / 'navigate.launch.py')),
             launch_arguments={
-                'world': argument('world') or site.simulation.get('world', 'warehouse'),
-                'map': str(site.map_file),
+                'world': world,
+                'map': map_file,
                 'headless': argument('headless'),
                 'rviz': argument('rviz'),
             }.items(),
@@ -82,8 +95,9 @@ def start(context):
             parameters=[str(SHARE / 'config' / 'warehouse.yaml'), {
                 'use_sim_time': True,
                 'sites_dir': str(sites_dir),
-                'site': site.name,
                 # Yalnızca rakamdan oluşan ad da metin kalsın
+                'site': ParameterValue(name, value_type=str),
+                'scanning': scanning,
                 'mission': ParameterValue(argument('mission'), value_type=str),
                 'loop': argument('loop') == 'true',
             }],
@@ -94,7 +108,8 @@ def start(context):
             output='screen',
             parameters=[{
                 'sites_dir': str(sites_dir),
-                'site': site.name,
+                'site': ParameterValue(name, value_type=str),
+                'world': world,
                 'port': int(argument('port')),
                 'pin': ParameterValue(argument('pin'), value_type=str),
             }],
@@ -113,8 +128,12 @@ def generate_launch_description():
             description='Depoların klasörü'),
         DeclareLaunchArgument('site', default_value='depo', description='Açılacak depo'),
         DeclareLaunchArgument(
+            'scan', default_value='false', choices=['true', 'false'],
+            description='Depo açmak yerine yeni bir haritayı elle sürerek tara'),
+        DeclareLaunchArgument(
             'world', default_value='',
-            description='Gazebo dünyası; boşsa deponun site.yaml dosyasındaki'),
+            description='Gazebo dünyası; boşsa deponun site.yaml dosyasındaki, taramada '
+                        'warehouse'),
         DeclareLaunchArgument(
             'mission', default_value='', description='Açılınca hemen başlatılacak görev'),
         DeclareLaunchArgument(

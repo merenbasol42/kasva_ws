@@ -4,8 +4,11 @@ import math
 
 from kasva_control.missions import Mission, Site, SiteError, Step
 from kasva_gateway.library import Library
+from kasva_gateway.site_map import ScanMap
+from nav_msgs.msg import OccupancyGrid
 from PIL import Image
 import pytest
+import yaml
 
 
 @pytest.fixture
@@ -41,6 +44,23 @@ def test_obstacle_is_found_where_it_is(library, sites):
     # Alan noktanın arkasına uzanır: yön önemlidir
     assert not site_map.area_is_free((4.0, 2.0, math.pi / 2), -1.9, 0.4, 0.2)
     assert site_map.area_is_free((4.0, 2.0, -math.pi / 2), -0.9, 0.4, 0.2)
+
+
+def test_scanned_map_is_written_like_map_saver(library, sites):
+    grid = OccupancyGrid(data=[-1, 0, 100, 40, 19, 65])
+    grid.info.resolution = 0.05
+    grid.info.width, grid.info.height = 3, 2
+    grid.info.origin.position.x, grid.info.origin.position.y = -1.5, 2.25
+    library.create_site('Oda', *ScanMap(grid).files(), {'world': 'obstacles'})
+    folder = sites / 'Oda'
+    # İlk satır en büyük y'dir. Kararsız hücre (40) de bilinmeyendir
+    assert (folder / 'harita.pgm').read_bytes() == (
+        b'P5\n3 2\n255\n' + bytes([205, 254, 0, 205, 254, 0]))
+    assert yaml.safe_load((folder / 'harita.yaml').read_text()) == {
+        'image': 'harita.pgm', 'mode': 'trinary', 'resolution': 0.05,
+        'origin': [-1.5, 2.25, 0], 'negate': 0, 'occupied_thresh': 0.65, 'free_thresh': 0.196}
+    assert yaml.safe_load((folder / 'site.yaml').read_text()) == {
+        'map': 'harita.yaml', 'simulation': {'world': 'obstacles'}, 'points': {}}
 
 
 def test_view_shows_the_problems_of_each_step(library):
