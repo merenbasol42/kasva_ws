@@ -98,7 +98,7 @@ async def clipped_labels(page):
 
 async def saved(page):
     """Son düzenleme robota yazılana kadar bekler."""
-    await page.evaluate("import('./store.js').then(store => store.link.send('open_site', "
+    await page.evaluate("import('./js/core/store.js').then(store => store.link.send('open_site', "
                         '{ site: store.state.site.site }))')
 
 
@@ -318,7 +318,7 @@ def test_lost_connection_is_shown_and_restored(sites):
             await button(page, 'Yakınlaştır').click()
             before = await middle(button(page, 'Nokta: A'))
             # Sessiz kopma: bağlantı açık görünür ama ileti gelmez
-            await page.evaluate("import('./store.js').then(store => {"
+            await page.evaluate("import('./js/core/store.js').then(store => {"
                                 'store.link.socket.onmessage = null })')
             await expect(page.locator('.connection')).to_have_text('Bağlantı yok')
             await expect(page.locator('.now')).to_contain_text('Çalışan görev robotta sürer')
@@ -674,7 +674,7 @@ def test_every_language_has_every_text(sites):
                 "name => import(`./lang/${name}.js`).then(file => file.default)", file.stem)
                 for file in WEB.glob('lang/*.js')}
             offered = await page.evaluate(
-                "import('./i18n.js').then(({ LANGUAGES }) => Object.keys(LANGUAGES))")
+                "import('./js/core/i18n.js').then(({ LANGUAGES }) => Object.keys(LANGUAGES))")
         assert set(languages) == set(offered) == {'tr', 'en'}
 
         def blanks(text):
@@ -686,7 +686,7 @@ def test_every_language_has_every_text(sites):
 
         # Kullanılan her kodun metni vardır, kullanılmayan metin kalmamıştır
         sent = list(robot_messages())
-        source = ''.join(file.read_text(encoding='utf-8') for file in WEB.glob('*.js'))
+        source = ''.join(file.read_text(encoding='utf-8') for file in WEB.glob('js/**/*.js'))
         used = {code for code in re.findall(r"'([a-z_.]+)'", source) if CODE.fullmatch(code)}
         assert used | {code for code, _ in sent} == set(turkish)
         assert [(code, values) for code, values in sent if values != turkish[code]] == []

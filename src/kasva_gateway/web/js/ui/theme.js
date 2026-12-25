@@ -1,7 +1,7 @@
 // Açık ve koyu mod. İlk değeri, sayfa beyaz parlamasın diye index.html içindeki betik koyar.
 // Kullanıcı seçene kadar cihazın ayarı izlenir.
 
-import { update } from './store.js'
+import { update } from '../core/store.js'
 
 const root = document.documentElement
 const system = matchMedia('(prefers-color-scheme: dark)')

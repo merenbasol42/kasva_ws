@@ -1,13 +1,13 @@
 // Harita, noktalar, robot ve rota. Metre ile ekran arasındaki çeviri sx/sy ve wx/wy'dedir.
 
-import { h, s } from './dom.js'
-import { t } from './i18n.js'
+import { t } from '../core/i18n.js'
 import {
   addPoint, deletePoint, freshScan, here, online, openMission, renamePoint, selectedPoint, setPoint,
   state, toast, toggleLidar, update,
-} from './store.js'
-import { dark } from './theme.js'
-import { button, decimal, field, parse } from './widgets.js'
+} from '../core/store.js'
+import { h, s } from '../ui/dom.js'
+import { dark } from '../ui/theme.js'
+import { button, decimal, field, parse } from '../ui/widgets.js'
 
 // Gerçek ölçüler (m), haritada ölçekli çizilir
 const RACK = { length: 0.60, width: 0.84 }

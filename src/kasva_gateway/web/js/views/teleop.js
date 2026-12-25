@@ -1,13 +1,13 @@
 // Teleoperasyon sayfası: kamera, köşede küçük harita, sürüş ve asansör düğmeleri
 
-import { h } from './dom.js'
-import { t } from './i18n.js'
-import { icon } from './icons.js'
-import { lidarButton, miniMap } from './map.js'
+import { t } from '../core/i18n.js'
 import {
   canDrive, drive, lift, online, onLost, running, state, stop, update,
-} from './store.js'
-import { button, decimal, statusLine } from './widgets.js'
+} from '../core/store.js'
+import { h } from '../ui/dom.js'
+import { icon } from '../ui/icons.js'
+import { button, decimal, statusLine } from '../ui/widgets.js'
+import { lidarButton, miniMap } from './map.js'
 
 const PERIOD = 100          // ms; komut kesilince robot kendisi durur (manual_timeout)
 const CAMERA_SILENCE = 2000

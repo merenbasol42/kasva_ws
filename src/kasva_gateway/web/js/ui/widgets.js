@@ -1,9 +1,9 @@
 // Ortak parçalar
 
+import { language, LANGUAGES, setLanguage, t, translate } from '../core/i18n.js'
+import { here, online, state, update } from '../core/store.js'
 import { h } from './dom.js'
-import { language, LANGUAGES, setLanguage, t, translate } from './i18n.js'
 import { icon } from './icons.js'
-import { here, online, state, update } from './store.js'
 import { dark, toggleTheme } from './theme.js'
 
 export const ACTIONS = { pick: 'action.pick', drop: 'action.drop', go: 'action.go', wait: 'action.wait' }

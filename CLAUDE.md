@@ -10,8 +10,11 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
   `obstacle_avoider.py` + `heading_planner.py`
 - `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
   `library.py` (depo düzenleme), `site_map.py` (harita)
-- `kasva_gateway/web/`: `store.js` (durum ve komutlar), `map.js`, `panel.js` (görevler),
-  `teleop.js`, `app.js` (iskelet), `i18n.js` (dil seçimi), `lang/` (metinler), `style.css`
+- `kasva_gateway/web/`: `style.css`, `lang/` (metinler), `js/app.js` (iskelet). `js/` altında üstteki
+  alttakini kullanır, tersi olmaz:
+  - `views/`: `missions.js`, `map.js`, `teleop.js`, `header.js`, `playbar.js`, `dialogs.js`, `login.js`
+  - `ui/`: `widgets.js` (ortak parçalar), `dom.js`, `icons.js`, `theme.js`
+  - `core/`: `store.js` (durum ve komutlar), `link.js` (bağlantı), `i18n.js` (dil seçimi)
 - `kasva_bringup/`: `launch/`, `config/`, `sites/depo/` (noktalar ve görevler)
 - `kasva_description/urdf/`: robot modeli. `kasva_gazebo/worlds/`: dünyalar
 

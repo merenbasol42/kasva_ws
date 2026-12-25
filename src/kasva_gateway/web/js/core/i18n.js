@@ -1,8 +1,8 @@
 // Arayüzün dili. Kodda metnin kodu yazılır, metinler lang/ klasöründedir.
 // Yeni dil: lang/tr.js dosyasını çevirip buradaki iki sözlüğe ekleyin.
 
-import en from './lang/en.js'
-import tr from './lang/tr.js'
+import en from '../../lang/en.js'
+import tr from '../../lang/tr.js'
 
 export const LANGUAGES = { tr: 'Türkçe', en: 'English' }
 const TEXTS = { tr, en }

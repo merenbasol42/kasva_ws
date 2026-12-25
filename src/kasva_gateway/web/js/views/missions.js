@@ -1,13 +1,13 @@
 // Görev listesi ve açık görevin adımları
 
-import { h } from './dom.js'
-import { t, translate } from './i18n.js'
-import { icon } from './icons.js'
+import { t, translate } from '../core/i18n.js'
 import {
   canStart, changeMission, copyMission, createMission, locked, online, openMission, problem,
   renameMission, start, state, toast, update,
-} from './store.js'
-import { ACTION_ICONS, ACTIONS, button, decimal, field, parse } from './widgets.js'
+} from '../core/store.js'
+import { h } from '../ui/dom.js'
+import { icon } from '../ui/icons.js'
+import { ACTION_ICONS, ACTIONS, button, decimal, field, parse } from '../ui/widgets.js'
 
 function stepCount({ steps, loop }) {
   const count = steps.length === 1 ? t('mission.one_step') : t('mission.steps', { count: steps.length })
@@ -93,7 +93,7 @@ function missionEditor(mission) {
       button(t('common.delete'), () => { state.dialog = 'delete'; update() }, { icon: 'delete', disabled: frozen })),
     mission.steps.length
       ? h('ol', { class: 'steps' }, mission.steps.map(stepRow))
-      : h('p', { class: 'hint' }, 
+      : h('p', { class: 'hint' },
           t('mission.add_hint')),
     h('div', { class: 'row add' },
       Object.entries(ACTIONS).map(([action, label]) =>

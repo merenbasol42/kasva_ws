@@ -249,7 +249,7 @@ def test_pages_are_served_but_nothing_else(sites):
             return await AsyncHTTPClient().fetch(
                 f'http://127.0.0.1:{robot.port}{path}', raise_error=False)
         page = await get('/')
-        assert page.code == 200 and b'app.js' in page.body
+        assert page.code == 200 and b'js/app.js' in page.body
         assert page.headers['Cache-Control'] == 'no-cache'
         for path in ('/../setup.py', '/%2e%2e/setup.py', '/%2e%2e/package.xml', '/yok'):
             assert (await get(path)).code in (403, 404)

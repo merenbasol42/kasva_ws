@@ -1,0 +1,27 @@
+// Oynatma çubuğu: robotun durumu, başlat, durdur, devam et
+
+import { t } from '../core/i18n.js'
+import { canStart, online, openMission, resume, running, start, state, stop } from '../core/store.js'
+import { h } from '../ui/dom.js'
+import { button, statusLine } from '../ui/widgets.js'
+
+export function playBar() {
+  const { status } = state
+  const mission = openMission()
+  const paused = status.resume_step >= 0
+  return h('footer', { class: 'play' },
+    statusLine(),
+    // Çalışırken durdur düğmesi her zaman ekrandadır
+    h('div', { class: 'row' }, running()
+      ? button(t('play.stop'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
+      : [
+          button(mission ? t('play.start_mission', { mission: mission.name }) : t('play.start'), () => start(mission.name), {
+            key: 'start', icon: 'play_arrow', kind: paused ? 'large' : 'primary large',
+            disabled: !canStart() || !mission?.ready,
+          }),
+          paused && button(t('play.resume', { step: status.resume_step + 1 }), resume, {
+            key: 'resume', icon: 'play_arrow', kind: 'primary large whole', disabled: !canStart(),
+            title: t('play.unfinished', { mission: status.mission }),
+          }),
+        ]))
+}
