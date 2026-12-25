@@ -6,7 +6,7 @@ import { icon } from './icons.js'
 import { here, online, state, update } from './store.js'
 import { dark, toggleTheme } from './theme.js'
 
-export const ACTIONS = { pick: 'Yük al', drop: 'Yük bırak', go: 'Git', wait: 'Bekle' }
+export const ACTIONS = { pick: 'action.pick', drop: 'action.drop', go: 'action.go', wait: 'action.wait' }
 export const ACTION_ICONS = { pick: 'upload', drop: 'download', go: 'near_me', wait: 'schedule' }
 
 // Yazısız düğmenin adı aria-label ile verilir, fareyle üstüne gelince de görünür
@@ -17,10 +17,10 @@ export const button = (label, onclick, { kind = '', icon: symbol, ...props } = {
 
 // Dil ve açık/koyu mod; giriş ekranında da vardır
 export function preferences() {
-  const label = dark() ? t('Açık moda geç') : t('Koyu moda geç')
+  const label = dark() ? t('header.to_light') : t('header.to_dark')
   return h('div', { key: 'preferences', class: 'preferences' },
     h('select', {
-      class: 'language', 'aria-label': t('Dil'), title: t('Dil'), value: language(),
+      class: 'language', 'aria-label': t('header.language'), title: t('header.language'), value: language(),
       onchange: event => {
         setLanguage(event.target.value)
         event.target.blur()     // klavyeyle sürüş, liste odaktayken çalışmaz
@@ -34,12 +34,12 @@ export function preferences() {
 function statusText() {
   const { status } = state
   if (!online())
-    return t('Bağlantı koptu, yeniden bağlanılıyor. Çalışan görev robotta sürer.')
+    return t('play.offline')
   if (!status.connected)
-    return state.page === 'drive' ? t('Robot hazır değil.')
-      : t('Robot hazır değil. Görevleri yine de düzenleyebilirsiniz.')
+    return state.page === 'drive' ? t('play.not_ready')
+      : t('play.not_ready_can_edit')
   if (!here() && state.page !== 'drive')
-    return t('Robot “{site}” deposunda. Oynatmak için o depoyu açın.', { site: status.site })
+    return t('play.robot_elsewhere', { site: status.site })
   return translate(status.message)
 }
 
@@ -48,8 +48,8 @@ export function statusLine() {
   // Boştaki ileti elle yapılan işi anlatır, son görevi değil
   const details = status.connected && status.mission && status.state !== 'idle' && [
     status.mission,
-    status.step >= 0 && t('{step}. adım', { step: status.step + 1 }),
-    status.round > 1 && t('{round}. tur', { round: status.round }),
+    status.step >= 0 && t('play.step', { step: status.step + 1 }),
+    status.round > 1 && t('play.round', { round: status.round }),
   ].filter(Boolean).join(', ')
   return h('div', { class: 'now', role: 'status' },
     details && h('small', null, details),

@@ -47,8 +47,8 @@ def test_view_shows_the_problems_of_each_step(library):
     mission = library.view('depo', loaded=False)['missions'][0]
     pick, drop = mission['steps']
     assert mission['ready'] is True
-    assert pick['issue'] == ''
-    assert 'yer göstermiyor' in drop['issue']     # B'nin arkasında yalnızca 1 m var
+    assert pick['issue'] is None
+    assert drop['issue']['code'] == 'issue.no_room_to_dock'   # B'nin arkasında yalnızca 1 m var
     mission = library.view('depo', loaded=True)['missions'][0]
     assert mission['ready'] is False
     assert mission['steps'][0]['blocking'] is True
@@ -58,7 +58,7 @@ def test_broken_mission_does_not_hide_the_others(library, sites):
     (sites / 'depo' / 'missions' / 'Bozuk.yaml').write_text('steps: [{}]\n')
     broken, good = library.view('depo', loaded=False)['missions']
     assert (broken['ready'], good['ready']) == (False, True)
-    assert 'Bozuk' in broken['issue']
+    assert broken['issue'] == {'code': 'error.steps_corrupt', 'values': {'name': 'Bozuk'}}
 
 
 def test_points_are_edited(library, sites):

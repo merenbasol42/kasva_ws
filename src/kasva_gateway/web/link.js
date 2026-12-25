@@ -3,6 +3,10 @@
 const SILENCE = 3000    // ms, robot en az saniyede bir ileti yollar
 const RETRY = 1000
 
+// notice: kullanıcıya gösterilecek ileti, refused: robot yanıt verdi ama kabul etmedi
+const failure = (notice, refused = false) =>
+  Object.assign(new Error(notice.code), { notice, refused })
+
 export class Link {
   // state: 'login' (PIN bekleniyor), 'offline' (bağlanmaya çalışıyor), 'online'
   constructor(onMessage, onState) {
@@ -10,7 +14,7 @@ export class Link {
     this.onState = onState
     this.pin = localStorage.getItem('pin') ?? ''
     this.state = this.pin ? 'offline' : 'login'
-    this.error = ''
+    this.error = null
     this.socket = null
     this.waiting = new Map()    // komut numarası -> bekleyen söz
     this.count = 0
@@ -42,7 +46,7 @@ export class Link {
           localStorage.removeItem('pin')
           this.pin = ''
           this.drop()
-          this.change('login', error.message)
+          this.change('login', error.notice)
         }
       }
     }
@@ -63,7 +67,7 @@ export class Link {
     if (ok)
       promise?.resolve(result)
     else
-      promise?.reject(Object.assign(new Error(message), { refused: true }))
+      promise?.reject(failure(message, true))
   }
 
   // Bağlantı sessizce ölmüş olabilir: WiFi kapsamından çıkıldı ya da telefon uyudu
@@ -79,7 +83,7 @@ export class Link {
       this.socket = null
     }
     for (const { reject } of this.waiting.values())
-      reject(new Error('Bağlantı koptu, komutun ulaşıp ulaşmadığı bilinmiyor'))
+      reject(failure({ code: 'alert.connection_lost' }))
     this.waiting.clear()
   }
 
@@ -89,7 +93,7 @@ export class Link {
     this.retry = setTimeout(() => this.open(), RETRY)
   }
 
-  change(state, error = '') {
+  change(state, error = null) {
     this.state = state
     this.error = error
     this.onState()
@@ -101,7 +105,7 @@ export class Link {
 
   send(op, fields = {}) {
     if (this.socket?.readyState !== WebSocket.OPEN)
-      return Promise.reject(new Error('Robota bağlı değil'))
+      return Promise.reject(failure({ code: 'alert.not_connected' }))
     const id = ++this.count
     this.socket.send(JSON.stringify({ id, op, ...fields }))
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }))
@@ -114,11 +118,11 @@ export class Link {
         method: 'POST', body: form, headers: { 'X-Pin': encodeURIComponent(this.pin) },
       })
     } catch {
-      throw new Error('Harita gönderilemedi, bağlantıyı denetleyin')
+      throw failure({ code: 'alert.upload_not_sent' })
     }
     const answer = await response.json().catch(() => ({}))
     if (!response.ok)
-      throw new Error(answer.message ?? 'Harita gönderilemedi')
+      throw failure(answer.message ?? { code: 'alert.upload_failed' })
     return answer.result
   }
 }

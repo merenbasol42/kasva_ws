@@ -19,6 +19,7 @@ from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .heading_planner import inverse_transform, scan_to_points, transform
+from .messages import CodedError, describe, message, to_json
 from .missions import check, Site, SiteError
 from .node_runner import run
 from .rack import compose, fit_rack, is_blocked, LEG_RADIUS, line_command, push_back
@@ -26,7 +27,7 @@ from .rack import compose, fit_rack, is_blocked, LEG_RADIUS, line_command, push_
 CLEAR_OF_RACK = 1.0     # m, robotla rafın merkezleri bu kadar uzaksa birbirine değmezler
 
 
-class MissionError(Exception):
+class MissionError(CodedError):
     """Görev sürdürülemiyor."""
 
 
@@ -78,8 +79,8 @@ class MissionRunner(Node):
         self.manual_lift = None     # elle başlatılan asansör hareketinin üreteci
         self.steps = []
         self.looping = False
-        self.status = MissionStatus(site=self.site_name, step=-1, resume_step=-1,
-                                    message='Görev bekleniyor')
+        self.message = message('runner.idle')
+        self.status = MissionStatus(site=self.site_name, step=-1, resume_step=-1)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -108,7 +109,7 @@ class MissionRunner(Node):
             try:
                 self.start(autostart, 0, autostart_loop)
             except SiteError as error:
-                self.report(str(error), MissionStatus.FAILED)
+                self.report(error.message, MissionStatus.FAILED)
 
     def declare_footprint(self, name):
         value = self.declare_parameter(name, [0.41, 0.28, -0.41, 0.28, -0.41, -0.28,
@@ -155,36 +156,37 @@ class MissionRunner(Node):
     def on_start(self, request, response):
         try:
             if request.site and request.site != self.site_name:
-                raise SiteError(f"Robot '{request.site}' deposunda değil, "
-                                f"'{self.site_name}' deposunda")
+                raise SiteError(
+                    'error.robot_elsewhere', site=request.site, robot_site=self.site_name)
             self.start(request.mission, request.start_step, request.loop)
             response.success = True
-            response.message = 'Görev başladı'
         except SiteError as error:
-            response.message = str(error)
+            response.message = to_json(error.message)
             self.get_logger().warning(f'Görev başlatılamadı: {error}')
         return response
 
     def on_stop(self, _, response):
         response.success = self.mission is not None
-        response.message = 'Görev durduruldu' if response.success else 'Çalışan görev yok'
         if response.success:
-            self.end(MissionStatus.STOPPED, 'Görev durduruldu')
+            self.end(MissionStatus.STOPPED, message('runner.stopped'))
+        else:
+            response.message = to_json(message('error.no_mission_running'))
         return response
 
     def start(self, name, first, loop):
         """Görevi dosyadan okuyup başlatır. Sonraki düzenlemeler çalışanı etkilemez."""
         if self.mission is not None:
-            raise SiteError(f"'{self.status.mission}' görevi çalışıyor, önce durdurun")
+            raise SiteError('error.mission_running', mission=self.status.mission)
         if self.manual_lift is not None:
-            raise SiteError('Asansör hareket ediyor, durunca yeniden deneyin')
+            raise SiteError('error.lift_moving')
         site = Site(self.sites_dir, self.site_name)
         mission = site.load_mission(name)
         loop = loop or mission.loop
         for issue in check(mission, site.points, self.loaded, first, loop):
             if issue.blocking:
-                where = f'{issue.step + 1}. adım: ' if issue.step >= 0 else ''
-                raise SiteError(where + issue.message)
+                if issue.step < 0:
+                    raise SiteError(issue.message['code'], **issue.message['values'])
+                raise SiteError('error.at_step', step=issue.step + 1, reason=issue.message)
         self.stop_manual_drive()
         self.steps, self.looping = mission.steps, loop
         self.status.mission = name
@@ -192,9 +194,9 @@ class MissionRunner(Node):
         self.status.step = first
         self.status.resume_step = -1
         self.mission = self.run_mission(site.points, first, loop)
-        self.report('Başlıyor', MissionStatus.RUNNING)
+        self.report(message('runner.starting'), MissionStatus.RUNNING)
 
-    def end(self, state, message):
+    def end(self, state, content):
         """Görevi bitirir; yarıda kaldıysa nereden devam edileceğini saklar."""
         self.stop()
         if self.mission is not None:
@@ -212,7 +214,7 @@ class MissionRunner(Node):
                 resume = 0 if self.looping else -1
             self.status.resume_step = resume
         self.status.step = -1
-        self.report(message, state)
+        self.report(content, state)
 
     # Elle kontrol
 
@@ -234,9 +236,10 @@ class MissionRunner(Node):
 
     def on_manual_lift(self, request, response):
         if self.mission is not None:
-            response.message = f"'{self.status.mission}' görevi çalışıyor, önce durdurun"
+            response.message = to_json(
+                message('error.mission_running', mission=self.status.mission))
         elif self.lift is None:
-            response.message = 'Asansörden veri gelmiyor'
+            response.message = to_json(message('error.no_lift_data'))
         else:
             self.stop_manual_drive()
             self.manual_lift = self.lift_by_hand(request.data)
@@ -244,7 +247,7 @@ class MissionRunner(Node):
         return response
 
     def lift_by_hand(self, up):
-        self.report('Yük kaldırılıyor' if up else 'Yük indiriliyor', MissionStatus.IDLE)
+        self.report(message('runner.raising' if up else 'runner.lowering'), MissionStatus.IDLE)
         # Yük algılayıcısı yok: asansör yukarıdaysa üstünde raf var sayılır
         if up:
             self.set_loaded(True)
@@ -252,7 +255,7 @@ class MissionRunner(Node):
         if not up and self.loaded:
             self.dock = self.pose   # indirilen rafın altındayız, görev önce oradan çıksın
             self.set_loaded(False)
-        self.report('Yük kaldırıldı' if up else 'Yük indirildi')
+        self.report(message('runner.raised' if up else 'runner.lowered'))
 
     def update_manual(self):
         if self.manual_time is not None:
@@ -267,7 +270,7 @@ class MissionRunner(Node):
                 self.manual_lift = None
             except MissionError as error:
                 self.manual_lift = None
-                self.report(f'Asansör durdu: {error}')
+                self.report(message('runner.lift_failed', reason=error.message))
 
     # Görev
 
@@ -278,12 +281,12 @@ class MissionRunner(Node):
         try:
             next(self.mission)
         except StopIteration:
-            self.end(MissionStatus.SUCCEEDED, 'Görev tamamlandı')
+            self.end(MissionStatus.SUCCEEDED, message('runner.completed'))
         except MissionError as error:
-            self.end(MissionStatus.FAILED, f'Görev durdu: {error}')
+            self.end(MissionStatus.FAILED, message('runner.failed', reason=error.message))
 
     def run_mission(self, points, first, loop):
-        self.report('Konum ve sensör verisi bekleniyor')
+        self.report(message('runner.waiting_for_data'))
         while (self.pose is None or self.points is None or self.lift is None
                or self.lookup('map', 'odom') is None
                or not self.navigator.server_is_ready()):
@@ -294,13 +297,13 @@ class MissionRunner(Node):
                 step = self.steps[index]
                 self.status.step = index
                 if step.action == 'wait':
-                    self.report(f'{step.seconds:g} saniye bekleniyor')
+                    self.report(message('runner.waiting', seconds=step.seconds))
                     yield from self.wait(step.seconds)
                     continue
                 point = points[step.point]
                 station = (point.x, point.y, point.yaw)
                 if step.action == 'go':
-                    self.report(f'{step.point}: gidiliyor')
+                    self.report(message('runner.going', point=step.point))
                     yield from self.navigate(station)
                 elif step.action == 'pick':
                     yield from self.pick_up(step.point, station)
@@ -318,29 +321,29 @@ class MissionRunner(Node):
         if math.dist(self.pose[:2], self.dock[:2]) > self.approach + 0.3:
             self.dock = None    # robot bu arada elle uzaklaştırılmış
             return
-        self.report('Önce rafın altından çıkılıyor')
+        self.report(message('runner.leaving_rack'))
         # Yarım kalkmış raf ayaklarını sürüklemesin
         yield from self.move_lift(self.lift_height if self.loaded else 0.0)
         yield from self.back_out(self.dock)
 
     def pick_up(self, name, station):
-        self.report(f'{name}: rafın önüne gidiliyor')
+        self.report(message('runner.going_to_rack', point=name))
         yield from self.move_lift(0.0)
         yield from self.navigate(station, self.approach)
         rack = yield from self.find_rack(station)
-        self.report(f'{name}: rafın altına giriliyor')
+        self.report(message('runner.entering_rack', point=name))
         yield from self.drive_to(rack)
-        self.report(f'{name}: raf kaldırılıyor')
+        self.report(message('runner.lifting_rack', point=name))
         self.set_loaded(True)
         yield from self.move_lift(self.lift_height)
         yield from self.back_out(rack)
 
     def put_down(self, name, station):
-        self.report(f'{name}: raf götürülüyor')
+        self.report(message('runner.carrying_rack', point=name))
         yield from self.navigate(station, self.approach)
         yield from self.wait(0.5)
         target = self.to_odom(station)
-        self.report(f'{name}: raf yerine konuyor')
+        self.report(message('runner.placing_rack', point=name))
         yield from self.drive_to(target)
         yield from self.move_lift(0.0)
         self.set_loaded(False)
@@ -382,7 +385,7 @@ class MissionRunner(Node):
             failures += 1
             self.get_logger().warning(f'Nav2 hedefe gidemedi ({failures}. deneme)')
             yield from self.wait(2.0)
-        raise MissionError('Nav2 hedefe ulaşamadı')
+        raise MissionError('fault.goal_not_reached')
 
     def find_rack(self, station):
         """Dururken bir saniye tarama toplar ve rafın odom'daki konumunu bulur."""
@@ -396,13 +399,13 @@ class MissionRunner(Node):
         points = np.vstack(samples) if samples else np.empty((0, 2))
         rack = fit_rack(points, self.to_odom(station))
         if rack is None:
-            raise MissionError('raf yerinde görünmüyor')
+            raise MissionError('fault.rack_not_found')
         return rack
 
     def drive_to(self, target):
         """Lidarla önünü kollayarak düz bir çizgide target'a (odom) gider."""
         half_width = 0.45 if self.loaded else 0.30
-        message = self.status.message
+        doing = self.message
         blocked = False
         self.dock = target
         while True:
@@ -417,7 +420,7 @@ class MissionRunner(Node):
             if blocked:
                 speed = turn = 0.0
             if blocked != was_blocked:
-                self.report('Yanaşma yolunda engel var, bekleniyor' if blocked else message)
+                self.report(message('runner.blocked') if blocked else doing)
             self.drive(speed, turn)
             yield
         self.stop()
@@ -445,26 +448,27 @@ class MissionRunner(Node):
         start = self.get_clock().now()
         while abs(self.lift - height) > 0.004:
             if self.age(start) > 15.0:
-                raise MissionError(f'asansör {height:.2f} m yüksekliğe gelmedi')
+                raise MissionError('fault.lift_stuck', height=round(height, 2))
             self.lift_pub.publish(Float64(data=height))
             yield
         yield from self.wait(0.5)
 
     # Yardımcılar
 
-    def report(self, message, state=None):
-        """Durumu yayınlar ve günlüğe yazar."""
+    def report(self, content, state=None):
+        """Durumu iletisiyle yayınlar ve günlüğe yazar."""
         if state is not None:
             self.status.state = state
-        self.status.message = message
+        self.message = content
         self.publish_status()
         if self.status.state == MissionStatus.FAILED:
-            self.get_logger().error(message)
+            self.get_logger().error(describe(content))
         else:
-            self.get_logger().info(message)
+            self.get_logger().info(describe(content))
 
     def publish_status(self):
         self.status.loaded = self.loaded
+        self.status.message = to_json(self.message)
         self.status_pub.publish(self.status)
 
     def set_loaded(self, loaded):

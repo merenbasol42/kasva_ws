@@ -263,7 +263,7 @@ function drawPoint(saved) {
   return s('g', {
     key: point.name, class: active ? 'point active' : 'point',
     transform: `translate(${sx(point.x)} ${sy(point.y)})`,
-    role: 'button', tabindex: 0, 'aria-label': t('Nokta: {point}', { point: point.name }), 'aria-pressed': String(active),
+    role: 'button', tabindex: 0, 'aria-label': t('point.named', { point: point.name }), 'aria-pressed': String(active),
     'data-grab': 'point', 'data-point': point.name,
     onkeydown: event => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -370,9 +370,9 @@ const drawPath = () => here() && state.path.length > 1 && s('polyline', {
   key: 'path', class: 'path', points: state.path.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' '),
 })
 
-export const lidarButton = () => button(t('Lidar'), toggleLidar, {
+export const lidarButton = () => button(t('map.lidar'), toggleLidar, {
   key: 'lidar', icon: 'radar', kind: 'toggle', 'aria-pressed': String(state.lidar),
-  title: state.lidar ? t('Lidar noktalarını gizle') : t('Lidar noktalarını göster'),
+  title: state.lidar ? t('map.hide_lidar') : t('map.show_lidar'),
 })
 
 function pointCard() {
@@ -386,22 +386,22 @@ function pointCard() {
       if (Number.isFinite(value))
         setPoint({ ...point, [key]: value })
       else
-        toast('Sayı yazın')
+        toast({ code: 'alert.not_a_number' })
     }, { disabled: !online() })
   // key: yazılan ad, seçim değişse de doğru noktaya gider
-  return h('section', { key: point.name, class: 'card', 'aria-label': t('Seçili nokta') },
+  return h('section', { key: point.name, class: 'card', 'aria-label': t('point.selected') },
     h('div', { class: 'row' },
-      field(t('Noktanın adı'), point.name, name => renamePoint(point.name, name),
+      field(t('point.name'), point.name, name => renamePoint(point.name, name),
             { class: 'grow', maxlength: 60, disabled: !online() }),
-      button(t('Sil'), () => deletePoint(point.name), { icon: 'delete', disabled: !online() }),
-      button('', () => { state.point = ''; update() }, { kind: 'flat', icon: 'close', 'aria-label': t('Kapat') })),
+      button(t('common.delete'), () => deletePoint(point.name), { icon: 'delete', disabled: !online() }),
+      button('', () => { state.point = ''; update() }, { kind: 'flat', icon: 'close', 'aria-label': t('common.close') })),
     h('div', { class: 'row numbers' },
-      h('span', null, 'x'), coordinate(t('x, metre'), 'x', decimal(point.x.toFixed(2))),
-      h('span', null, 'y'), coordinate(t('y, metre'), 'y', decimal(point.y.toFixed(2))),
-      h('span', null, t('yön')), coordinate(t('yön, derece'), 'yaw', String(angle), Math.PI / 180),
+      h('span', null, 'x'), coordinate(t('point.x'), 'x', decimal(point.x.toFixed(2))),
+      h('span', null, 'y'), coordinate(t('point.y'), 'y', decimal(point.y.toFixed(2))),
+      h('span', null, t('point.angle')), coordinate(t('point.angle_degrees'), 'yaw', String(angle), Math.PI / 180),
       h('span', null, '°')),
     h('p', { class: 'hint' },
-      t('Ok, robotun rafın altına giriş yönüdür. Kesik çizgi boyunca yol boş olmalı.')))
+      t('point.arrow_hint')))
 }
 
 // Teleoperasyon sayfasının köşesindeki harita. Bütün depo sığmıyorsa robotu izler.
@@ -423,7 +423,7 @@ export function miniMap() {
     view.y = view.height / 2 + place(view.height, map.y, h, pose?.y) * view.zoom
   }
   return h('div', { class: 'map mini' },
-    s('svg', { role: 'img', 'aria-label': t('Harita') },
+    s('svg', { role: 'img', 'aria-label': t('header.map') },
       drawMap(map),
       state.site?.points.map(point => s('g', {
         key: point.name, class: 'point', transform: `translate(${sx(point.x)} ${sy(point.y)})`,
@@ -446,7 +446,7 @@ export function mapView() {
   return h('main', { class: 'map' },
     s('svg', {
       class: state.adding || measuring ? 'adding' : gesture?.kind === 'pan' && gesture.moved ? 'panning' : '',
-      role: 'group', 'aria-label': t('Harita'),
+      role: 'group', 'aria-label': t('header.map'),
       onpointerdown, onpointermove, onpointerup, onpointercancel: onpointerup, onwheel, ontouchstart,
     },
       drawMap(map),
@@ -458,23 +458,23 @@ export function mapView() {
       }, pointShape(placed, true)),
       drawRobot(), drawScan(), drawMeasure()),
     h('div', { class: 'tools' },
-      button(state.adding ? t('Vazgeç') : t('Nokta ekle'),
+      button(state.adding ? t('common.cancel') : t('point.add'),
              () => { state.adding = !state.adding; state.point = ''; update() },
              {
                icon: state.adding ? 'close' : 'add_location_alt',
                disabled: !online() || !state.site, 'aria-pressed': String(state.adding),
              }),
-      button(t('Robotun yerini ekle'), () => addPoint(state.pose), {
+      button(t('point.add_robot'), () => addPoint(state.pose), {
         icon: 'my_location', disabled: !online() || !state.pose || !here(),
-        title: t('Robotun şu an durduğu yeri ve yönü nokta yapar'),
+        title: t('point.add_robot_hint'),
       }),
       h('div', { class: 'grow' }),
       h('div', { class: 'view' },
         lidarButton(),
-        button('', () => zoomCenter(0.8), { kind: 'zoom', icon: 'remove', 'aria-label': t('Uzaklaştır') }),
-        button('', () => zoomCenter(1.25), { kind: 'zoom', icon: 'add', 'aria-label': t('Yakınlaştır') }),
-        button(t('Sığdır'), fit, { icon: 'fit_screen' }))),
-    state.adding && h('p', { class: 'tip' }, t('Yere basın, robotun gireceği yöne sürükleyip bırakın')),
-    measuring && !placed && h('p', { class: 'tip' }, t('Sürükleyip bırakınca nokta konur, başlangıca dönerseniz konmaz')),
+        button('', () => zoomCenter(0.8), { kind: 'zoom', icon: 'remove', 'aria-label': t('map.zoom_out') }),
+        button('', () => zoomCenter(1.25), { kind: 'zoom', icon: 'add', 'aria-label': t('map.zoom_in') }),
+        button(t('map.fit'), fit, { icon: 'fit_screen' }))),
+    state.adding && h('p', { class: 'tip' }, t('point.press_hint')),
+    measuring && !placed && h('p', { class: 'tip' }, t('point.measure_hint')),
     pointCard())
 }

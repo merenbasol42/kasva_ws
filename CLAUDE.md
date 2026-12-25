@@ -11,7 +11,7 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
 - `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
   `library.py` (depo düzenleme), `site_map.py` (harita)
 - `kasva_gateway/web/`: `store.js` (durum ve komutlar), `map.js`, `panel.js` (görevler),
-  `teleop.js`, `app.js` (iskelet), `i18n.js`, `style.css`
+  `teleop.js`, `app.js` (iskelet), `i18n.js` (dil seçimi), `lang/` (metinler), `style.css`
 - `kasva_bringup/`: `launch/`, `config/`, `sites/depo/` (noktalar ve görevler)
 - `kasva_description/urdf/`: robot modeli. `kasva_gazebo/worlds/`: dünyalar
 
@@ -32,7 +32,8 @@ Değişikliğe uyan test dosyasını çalıştır. Gateway testleri aynı `ROS_D
 
 ## Birlikte değişmesi gerekenler
 
-- Arayüz metni ya da robotun gönderdiği açıklama: `web/i18n.js` içine İngilizcesi
+- Arayüz metni ya da robotun iletisi: kodda metnin kodu (`point.add`) yazılır, metni `web/lang/`
+  içindeki her dile eklenir. Robotta `kasva_control/messages.py` kullanılır
 - Gateway iletileri: `kasva_gateway/PROTOCOL.md`
 - `warehouse.sdf` içindeki duvar, raf, engel: `kasva_bringup/scripts/generate_map.py` çalıştırılır
 - Robot, raf ya da kamera ölçüsü: README'deki "Ayarlar" başlığına bak

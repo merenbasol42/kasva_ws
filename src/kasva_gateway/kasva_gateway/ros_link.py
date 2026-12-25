@@ -1,6 +1,7 @@
 """Gateway'in ROS bağlantısı: robotun yeri, rota, görev durumu, sensörler ve komutlar."""
 
 import asyncio
+import json
 import math
 import threading
 import time
@@ -139,7 +140,7 @@ class RosLink(Node):
     async def call(self, client, request):
         """Yanıtı bekler; robot kabul etmezse SiteError verir."""
         if not client.service_is_ready():
-            raise SiteError('Görev yürütücü çalışmıyor')
+            raise SiteError('error.runner_offline')
         loop = asyncio.get_running_loop()
         reply = loop.create_future()
 
@@ -153,9 +154,10 @@ class RosLink(Node):
             result = await asyncio.wait_for(reply, REPLY_TIMEOUT)
         except asyncio.TimeoutError:
             client.remove_pending_request(pending)
-            raise SiteError('Robot yanıt vermedi') from None
+            raise SiteError('error.no_reply') from None
         if not result.success:
-            raise SiteError(result.message)
+            reason = json.loads(result.message)
+            raise SiteError(reason['code'], **reason['values'])
 
     def close(self):
         self.executor_.shutdown()

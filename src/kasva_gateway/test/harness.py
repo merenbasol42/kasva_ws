@@ -10,6 +10,7 @@ from pathlib import Path as File
 os.environ['ROS_DOMAIN_ID'] = '96'    # açık bir simülasyona bağlanmasın
 
 from geometry_msgs.msg import PoseStamped, TransformStamped, Twist  # noqa: E402
+from kasva_control.messages import message, to_json  # noqa: E402
 from kasva_gateway import server  # noqa: E402
 from kasva_gateway.library import Library  # noqa: E402
 from kasva_gateway.ros_link import RosLink  # noqa: E402
@@ -29,6 +30,7 @@ from tornado.testing import bind_unused_port  # noqa: E402
 from tornado.websocket import websocket_connect  # noqa: E402
 
 PIN = '012345'
+REFUSAL = message('error.lift_moving')
 WEB = File(__file__).resolve().parents[1] / 'web'
 
 
@@ -59,7 +61,7 @@ class FakeRunner(Node):
     def on_start(self, request, response):
         self.calls.append(('start', request.site, request.mission, request.start_step))
         response.success = self.accept
-        response.message = '' if self.accept else 'Önce durdurun'
+        response.message = '' if self.accept else to_json(REFUSAL)
         return response
 
     def on_stop(self, _, response):
@@ -70,7 +72,7 @@ class FakeRunner(Node):
     def on_lift(self, request, response):
         self.calls.append(('lift', request.data))
         response.success = self.accept
-        response.message = '' if self.accept else 'Önce durdurun'
+        response.message = '' if self.accept else to_json(REFUSAL)
         return response
 
     def see(self, *ranges):
@@ -85,7 +87,8 @@ class FakeRunner(Node):
         Image.new('RGB', (32, 24), color).save(data, 'JPEG')
         self.camera_pub.publish(CompressedImage(format='jpeg', data=data.getvalue()))
 
-    def report(self, **fields):
+    def report(self, code='runner.idle', values=None, **fields):
+        fields['message'] = to_json(message(code, **(values or {})))
         self.status_pub.publish(MissionStatus(
             **{'site': 'depo', 'step': -1, 'resume_step': -1, **fields}))
 
@@ -115,12 +118,12 @@ class Device:
         self.count = 0
 
     async def read(self):
-        message = await asyncio.wait_for(self.connection.read_message(), 5)
-        if message is None:
+        data = await asyncio.wait_for(self.connection.read_message(), 5)
+        if data is None:
             raise ConnectionError
-        message = json.loads(message)
-        self.latest[message['type']] = message
-        return message
+        data = json.loads(data)
+        self.latest[data['type']] = data
+        return data
 
     async def until(self, condition):
         async with asyncio.timeout(5):
@@ -135,16 +138,16 @@ class Device:
     async def ask(self, op, **arguments):
         number = self.write(op, **arguments)
         while True:
-            message = await self.read()
-            if message['type'] == 'reply' and message['id'] == number:
-                return message
+            reply = await self.read()
+            if reply['type'] == 'reply' and reply['id'] == number:
+                return reply
 
     async def play(self, op, **arguments):
         """Robotu hareket ettiren komut; son duyulan zamanla."""
         return await self.ask(op, time=self.latest['robot']['time'], **arguments)
 
     async def login(self):
-        assert (await self.ask('login', pin=PIN))['result'] == {'protocol': 1}
+        assert (await self.ask('login', pin=PIN))['result'] == {'protocol': 2}
         await self.until(lambda latest: 'site' in latest)
 
 

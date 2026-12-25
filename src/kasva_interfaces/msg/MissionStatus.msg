@@ -12,4 +12,4 @@ int32 step            # çalışan adım, 0'dan başlar; yoksa -1
 int32 resume_step     # yarıda kalan görevin devam edeceği adım; yoksa -1
 int32 round           # döngüde kaçıncı tur, 1'den başlar
 bool loaded           # robotun üstünde raf var mı
-string message        # insanın okuyacağı açıklama
+string message        # ileti, JSON: {"code": "runner.going", "values": {"point": "A"}}

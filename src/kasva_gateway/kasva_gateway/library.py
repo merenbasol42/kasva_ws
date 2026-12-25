@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from kasva_control.messages import message
 from kasva_control.missions import (
     ACTIONS, check, clean_name, free_name, list_sites, Mission, Point, POINT_ACTIONS, read_yaml,
     Site, SiteError, Step, write_yaml)
@@ -24,7 +25,7 @@ IMAGE_TYPES = ('.pgm', '.png', '.bmp')      # Nav2'nin okuyabildikleri
 def text(command, key):
     value = command.get(key)
     if not isinstance(value, str):
-        raise SiteError(f"'{key}' metin olmalı")
+        raise SiteError('error.not_text', key=key)
     return value
 
 
@@ -37,7 +38,7 @@ def number(command, key):
                 return value
     except OverflowError:
         pass
-    raise SiteError(f"'{key}' sayı olmalı")
+    raise SiteError('error.not_a_number', key=key)
 
 
 def read_point(command):
@@ -47,10 +48,10 @@ def read_point(command):
 
 def read_step(data):
     if not isinstance(data, dict):
-        raise SiteError('Adım beklenen biçimde değil')
+        raise SiteError('error.step_invalid')
     action = text(data, 'action')
     if action not in ACTIONS:
-        raise SiteError(f'Bilinmeyen adım: {action}')
+        raise SiteError('error.unknown_action', action=action)
     if action in POINT_ACTIONS:
         return Step(action, text(data, 'point'))
     return Step(action, seconds=number(data, 'seconds'))
@@ -58,7 +59,7 @@ def read_step(data):
 
 def existing_point(site, name):
     if name not in site.points:
-        raise SiteError(f"'{name}' adında bir nokta yok")
+        raise SiteError('error.point_not_found', name=name)
     return name
 
 
@@ -91,7 +92,7 @@ class Library:
         """Cihazdan gelen harita dosyalarıyla yeni depo açar, adını verir."""
         suffix = Path(image_name).suffix.lower()
         if suffix not in IMAGE_TYPES:
-            raise SiteError(f"Harita görüntüsü şunlardan biri olmalı: {', '.join(IMAGE_TYPES)}")
+            raise SiteError('error.image_type', types=', '.join(IMAGE_TYPES))
         with TemporaryDirectory() as folder:
             source = Path(folder, 'harita.yaml')
             source.write_bytes(map_yaml)
@@ -109,7 +110,7 @@ class Library:
             stamp = [p.stat().st_mtime_ns for p in sorted(site.map_file.parent.iterdir())
                      if p.stem == site.map_file.stem]
         except OSError as error:
-            raise SiteError(f'{site.name} haritası okunamadı') from error
+            raise SiteError('error.map_unreadable', site=site.name) from error
         known = self.maps.get(site.name)
         if known is None or known[0] != stamp:
             known = self.maps[site.name] = (stamp, SiteMap(site.map_file))
@@ -131,14 +132,14 @@ class Library:
                 mission = site.load_mission(name)
             except SiteError as error:
                 missions.append({'name': name, 'loop': False, 'steps': [],
-                                 'issue': str(error), 'ready': False})
+                                 'issue': error.message, 'ready': False})
                 continue
             issues = check(mission, site.points, loaded)
             missions.append({
                 'name': name, 'loop': mission.loop,
                 'steps': [self.step_view(step, [i for i in issues if i.step == index], cramped)
                           for index, step in enumerate(mission.steps)],
-                'issue': next((i.message for i in issues if i.step < 0), ''),
+                'issue': next((i.message for i in issues if i.step < 0), None),
                 'ready': not any(i.blocking for i in issues)})
         return {
             'site': site.name,
@@ -149,12 +150,11 @@ class Library:
     @staticmethod
     def step_view(step, issues, cramped):
         worst = next((i for i in issues if i.blocking), issues[0] if issues else None)
-        message, blocking = (worst.message, worst.blocking) if worst else ('', False)
-        if not message and step.action in ('pick', 'drop') and step.point in cramped:
-            message = ('Harita burada yanaşmaya yer göstermiyor. '
-                       'Noktanın okunu ya da yerini değiştirin')
+        issue, blocking = (worst.message, worst.blocking) if worst else (None, False)
+        if not issue and step.action in ('pick', 'drop') and step.point in cramped:
+            issue = message('issue.no_room_to_dock')
         return {'action': step.action, 'point': step.point, 'seconds': step.seconds,
-                'issue': message, 'blocking': blocking}
+                'issue': issue, 'blocking': blocking}
 
     # Düzenleme komutları
 
@@ -193,7 +193,7 @@ class Library:
         name = self.existing_mission(site, command)
         steps, loop = command.get('steps'), command.get('loop')
         if not isinstance(steps, list) or not isinstance(loop, bool):
-            raise SiteError('Görev beklenen biçimde değil')
+            raise SiteError('error.mission_invalid')
         site.save_mission(name, Mission([read_step(step) for step in steps], loop))
 
     def rename_mission(self, site, command):
@@ -207,5 +207,5 @@ class Library:
     def existing_mission(site, command):
         name = text(command, 'name')
         if not site.mission_path(name).is_file():
-            raise SiteError(f"'{name}' adında bir görev yok")
+            raise SiteError('error.mission_not_found', name=name)
         return name

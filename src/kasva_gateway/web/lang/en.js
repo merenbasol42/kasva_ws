@@ -1,0 +1,238 @@
+// İngilizce metinler. Kodlar ve {değerler} tr.js ile aynıdır.
+
+export default {
+  // Giriş ekranı
+  'login.pin': 'Robot PIN',
+  'login.pin_hint': 'The PIN is printed on the terminal when the robot starts.',
+  'login.connect': 'Connect',
+  'login.connecting': 'Connecting to the robot…',
+  'login.connecting_hint':
+    'If this takes long, check that the robot is on and this device is on the same network.',
+
+  // Üst çubuk
+  'header.connected': 'Connected',
+  'header.offline': 'No connection',
+  'header.robot_not_ready': 'Robot not ready',
+  'header.language': 'Language',
+  'header.to_dark': 'Switch to dark mode',
+  'header.to_light': 'Switch to light mode',
+  'header.page': 'Page',
+  'header.map': 'Map',
+  'header.missions': 'Missions',
+  'header.teleop': 'Teleoperation',
+
+  // Birkaç yerde geçenler
+  'common.cancel': 'Cancel',
+  'common.close': 'Close',
+  'common.delete': 'Delete',
+  'common.robot_loaded': 'Robot loaded',
+  'common.robot_empty': 'Robot empty',
+
+  // Depo
+  'site.site': 'Warehouse',
+  'site.select': 'Select a warehouse',
+  'site.none': 'No warehouses',
+  'site.new': 'New warehouse',
+  'site.name': 'Warehouse name',
+  'site.files': 'Map files',
+  'site.files_hint':
+    'Select the .yaml and .pgm files written by map_saver together. The map is copied to the robot.',
+  'site.sending': 'Sending…',
+  'site.create': 'Create warehouse',
+
+  // Oynatma ve durum satırı
+  'play.start': 'Start',
+  'play.start_mission': 'Start: {mission}',
+  'play.stop': 'Stop',
+  'play.resume': 'Resume: step {step}',
+  'play.unfinished': 'Unfinished mission: {mission}',
+  'play.step': 'step {step}',
+  'play.round': 'round {round}',
+  'play.offline': 'Connection lost, reconnecting. A running mission continues on the robot.',
+  'play.not_ready': 'The robot is not ready.',
+  'play.not_ready_can_edit': 'The robot is not ready. You can still edit missions.',
+  'play.robot_elsewhere': 'The robot is in warehouse “{site}”. Open it to run missions.',
+
+  // Görevler
+  'mission.default_name': 'Mission',  // yeni görevin adı: Mission 1, Mission 2...
+  'mission.new': 'New mission',
+  'mission.none': 'This warehouse has no missions. Begin with “New mission”.',
+  'mission.one_step': '1 step',
+  'mission.steps': '{count} steps',
+  'mission.looping': '{steps}, looping',
+  'mission.start': 'Start this mission',
+  'mission.start_named': 'Start mission {mission}',
+  'mission.opened': 'Open mission',
+  'mission.name': 'Mission name',
+  'mission.copy': 'Copy',
+  'mission.add_hint':
+    'Add steps below. “Pick up” and “Drop off” drive to the point themselves; no “Go” is needed before them.',
+  'mission.point_hint': 'New steps use the selected point: {point}',
+  'mission.loop': 'Repeat when finished',
+  'mission.delete': 'Delete mission',
+  'mission.confirm_delete': 'Delete mission “{mission}”? This cannot be undone.',
+
+  // Görevin adımları
+  'action.pick': 'Pick up',
+  'action.drop': 'Drop off',
+  'action.go': 'Go',
+  'action.wait': 'Wait',
+  'step.duration': 'Duration, seconds',
+  'step.seconds': 'seconds',
+  'step.point': 'Point of step {step}',
+  'step.select_point': 'Select a point',
+  'step.move_up': 'Move up',
+  'step.move_down': 'Move down',
+  'step.delete': 'Delete step',
+
+  // Harita
+  'map.lidar': 'Lidar',
+  'map.hide_lidar': 'Hide lidar points',
+  'map.show_lidar': 'Show lidar points',
+  'map.zoom_out': 'Zoom out',
+  'map.zoom_in': 'Zoom in',
+  'map.fit': 'Fit',
+
+  // Noktalar
+  'point.default_name': 'Point',  // yeni noktanın adı: Point 1, Point 2...
+  'point.named': 'Point: {point}',
+  'point.add': 'Add point',
+  'point.add_robot': 'Add robot position',
+  'point.add_robot_hint': 'Makes a point from the robot’s current position and heading',
+  'point.press_hint': 'Press on the floor, drag in the direction the robot will enter, then release',
+  'point.measure_hint': 'Drag and release to place a point, or return to the start to cancel',
+  'point.selected': 'Selected point',
+  'point.name': 'Point name',
+  'point.x': 'x, metres',
+  'point.y': 'y, metres',
+  'point.angle': 'angle',
+  'point.angle_degrees': 'angle, degrees',
+  'point.arrow_hint':
+    'The arrow is the direction the robot enters under the rack. The dashed line must be clear.',
+
+  // Teleoperasyon
+  'drive.manual': 'Manual control',
+  'drive.driving': 'Driving',
+  'drive.speed': 'Speed',
+  'drive.slow': 'Slow',
+  'drive.medium': 'Medium',
+  'drive.fast': 'Fast',
+  'drive.forward': 'Forward',
+  'drive.back': 'Back',
+  'drive.left': 'Left',
+  'drive.right': 'Right',
+  'drive.joypad': 'Joypad',
+  'drive.to_joypad': 'Switch to joypad',
+  'drive.to_buttons': 'Switch to buttons',
+  'drive.joypad_hint': 'Push further to go faster. Keyboard: arrow keys or W A S D.',
+  'drive.buttons_hint': 'Moves while held. Keyboard: arrow keys or W A S D.',
+  'drive.camera': 'Robot camera',
+  'drive.waiting_for_camera': 'Waiting for the camera',
+  'drive.stop_mission': 'Stop mission',
+  'lift.lift': 'Lift',
+  'lift.raise': 'Raise load',
+  'lift.lower': 'Lower load',
+
+  // Sayfanın kendi uyarıları
+  'alert.two_map_files': 'Select both map files together: the .yaml and its image',
+  'alert.not_a_number': 'Enter a number',
+  'alert.connection_lost': 'Connection lost; it is unknown whether the command arrived',
+  'alert.not_connected': 'Not connected to the robot',
+  'alert.upload_not_sent': 'The map could not be sent, check the connection',
+  'alert.upload_failed': 'The map could not be sent',
+
+  // Buradan sonrakileri robot gönderir.
+
+  // Reddedilen komutlar
+  'error.wrong_pin': 'Wrong PIN',
+  'error.too_many_pins': 'Too many wrong PINs. Try again in a minute',
+  'error.pin_required': 'Enter the PIN first',
+  'error.too_late': 'The command reached the robot too late and was not applied. Try again',
+  'error.runner_offline': 'The mission runner is not running',
+  'error.no_reply': 'The robot did not respond',
+  'error.driving_during_mission': 'Manual driving is off while a mission runs, stop it first',
+  'error.nothing_to_resume': 'There is no unfinished mission',
+  'error.no_mission_running': 'No mission is running',
+  'error.mission_running': "Mission '{mission}' is running, stop it first",
+  'error.robot_elsewhere': "The robot is not in warehouse '{site}' but in '{robot_site}'",
+  'error.at_step': 'Step {step}: {reason}',
+  'error.lift_moving': 'The lift is moving, try again when it stops',
+  'error.no_lift_data': 'No data from the lift',
+  'error.no_site_open': 'Open a warehouse first',
+  'error.unknown_command': 'Unknown command: {op}',
+  'error.not_json': 'The message must be a JSON object',
+  'error.sensors_invalid': "'sensors' may only contain scan and camera",
+  'error.up_invalid': "'up' must be true or false",
+  'error.start_step_invalid': "'step' must be zero or a positive integer",
+  'error.not_text': "'{key}' must be text",
+  'error.not_a_number': "'{key}' must be a number",
+  'error.system': 'Error on the robot: {error}',
+
+  // Depo, nokta ve görev dosyaları
+  'error.name_empty': 'The name cannot be empty',
+  'error.name_too_long': 'The name can be at most 60 characters',
+  'error.name_invalid': 'The name cannot start with a dot or contain / or \\',
+  'error.point_not_found': "There is no point named '{name}'",
+  'error.point_exists': "A point named '{name}' already exists",
+  'error.point_in_use': "'{name}' is used in these missions: {missions}",
+  'error.points_corrupt': 'The points in {site}/site.yaml are corrupt',
+  'error.mission_not_found': "There is no mission named '{name}'",
+  'error.mission_exists': "A mission named '{name}' already exists",
+  'error.mission_invalid': 'The mission is not in the expected format',
+  'error.step_invalid': 'The step is not in the expected format',
+  'error.steps_corrupt': "The steps of mission '{name}' are corrupt",
+  'error.unknown_action': 'Unknown step: {action}',
+  'error.site_exists': "A warehouse named '{name}' already exists",
+  'error.site_not_created': 'The warehouse could not be created: {error}',
+  'error.upload_incomplete': 'A name and the map files are required',
+  'error.image_type': 'The map image must be one of: {types}',
+  'error.image_unreadable': 'The map image could not be opened: {file}',
+  'error.map_unreadable': 'The map of {site} could not be read',
+  'error.not_a_map': '{file} is not a map file',
+  'error.file_unreadable': '{file} could not be read: {error}',
+  'error.file_not_saved': '{file} could not be saved: {error}',
+  'error.file_invalid': '{file} is not in the expected format',
+
+  // Görev denetiminin buldukları
+  'issue.no_steps': 'The mission has no steps',
+  'issue.step_not_found': 'The mission has no step {step}',
+  'issue.wait_is_zero': 'The waiting time must be greater than zero',
+  'issue.no_point': 'No point selected',
+  'issue.point_not_found': "Point '{point}' is not in this warehouse",
+  'issue.already_loaded': 'The robot is already loaded, it must drop off first',
+  'issue.not_loaded': 'The robot has no load, it must pick one up first',
+  'issue.rack_already_taken':
+    'The mission already picks up the rack here. Unless it is replaced, the mission stops at this step',
+  'issue.place_already_filled':
+    'The mission already drops a rack here. The robot waits until the spot is clear',
+  'issue.rack_in_the_way':
+    'A rack dropped by the mission is at this point, the robot may not be able to get there',
+  'issue.no_room_to_dock': 'The map shows no room to dock here. Change the point’s arrow or position',
+
+  // Görev yürütücünün durumu
+  'runner.idle': 'Waiting for a mission',
+  'runner.starting': 'Starting',
+  'runner.waiting_for_data': 'Waiting for position and sensor data',
+  'runner.waiting': 'Waiting {seconds} seconds',
+  'runner.going': '{point}: driving there',
+  'runner.going_to_rack': '{point}: driving to the rack',
+  'runner.entering_rack': '{point}: moving under the rack',
+  'runner.lifting_rack': '{point}: lifting the rack',
+  'runner.carrying_rack': '{point}: carrying the rack',
+  'runner.placing_rack': '{point}: placing the rack',
+  'runner.leaving_rack': 'Leaving from under the rack first',
+  'runner.blocked': 'Obstacle in the docking path, waiting',
+  'runner.completed': 'Mission completed',
+  'runner.stopped': 'Mission stopped',
+  'runner.failed': 'Mission stopped: {reason}',
+  'runner.raising': 'Raising the load',
+  'runner.lowering': 'Lowering the load',
+  'runner.raised': 'Load raised',
+  'runner.lowered': 'Load lowered',
+  'runner.lift_failed': 'Lift stopped: {reason}',
+
+  // Görevi ya da asansörü durduran nedenler
+  'fault.goal_not_reached': 'Nav2 could not reach the goal',
+  'fault.rack_not_found': 'the rack is not in its place',
+  'fault.lift_stuck': 'the lift did not reach {height} m',
+}

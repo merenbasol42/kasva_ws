@@ -20,12 +20,14 @@ import unicodedata
 
 import yaml
 
+from .messages import CodedError, message
+
 POINT_ACTIONS = ('go', 'pick', 'drop')
 ACTIONS = (*POINT_ACTIONS, 'wait')
 
 
-class SiteError(Exception):
-    """Depo ya da görev dosyası kullanılamıyor; ileti kullanıcıya gösterilir."""
+class SiteError(CodedError):
+    """Depo ya da görev dosyası kullanılamıyor."""
 
 
 @dataclass
@@ -59,7 +61,7 @@ class Issue:
     """Denetimde bulunan sorun. blocking ise görev başlatılamaz."""
 
     step: int       # -1: görevin tamamı
-    message: str
+    message: dict
     blocking: bool = True
 
 
@@ -67,11 +69,11 @@ def clean_name(name):
     """Dosya adı olarak da kullanılan adı düzeltir, uygun değilse SiteError verir."""
     name = ' '.join(unicodedata.normalize('NFC', name).split())
     if not name:
-        raise SiteError('Ad boş olamaz')
+        raise SiteError('error.name_empty')
     if len(name) > 60:
-        raise SiteError('Ad en çok 60 karakter olabilir')
+        raise SiteError('error.name_too_long')
     if name.startswith('.') or any(c in '/\\' or not c.isprintable() for c in name):
-        raise SiteError('Ad nokta ile başlayamaz, / ve \\ içeremez')
+        raise SiteError('error.name_invalid')
     return name
 
 
@@ -83,9 +85,9 @@ def read_yaml(path):
     try:
         data = yaml.safe_load(path.read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
-        raise SiteError(f'{path.name} okunamadı: {error}') from error
+        raise SiteError('error.file_unreadable', file=path.name, error=str(error)) from error
     if not isinstance(data, dict):
-        raise SiteError(f'{path.name} beklenen biçimde değil')
+        raise SiteError('error.file_invalid', file=path.name)
     return data
 
 
@@ -98,7 +100,7 @@ def write_yaml(path, data):
             yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding='utf-8')
         os.replace(temporary, path)
     except OSError as error:
-        raise SiteError(f'{path.name} kaydedilemedi: {error.strerror}') from error
+        raise SiteError('error.file_not_saved', file=path.name, error=error.strerror) from error
 
 
 def number(value):
@@ -122,24 +124,24 @@ class Site:
                 str(key): Point(number(p['x']), number(p['y']), number(p.get('yaw', 0.0)))
                 for key, p in (self.data.get('points') or {}).items()}
         except (AttributeError, KeyError, TypeError, ValueError) as error:
-            raise SiteError(f'{self.name}/site.yaml içindeki noktalar bozuk') from error
+            raise SiteError('error.points_corrupt', site=self.name) from error
 
     @classmethod
     def create(cls, root, name, map_yaml):
         """Haritayı yeni bir klasöre kopyalayıp boş bir depo açar."""
         path = Path(root) / clean_name(name)
         if path.exists():
-            raise SiteError(f"'{path.name}' adında bir depo zaten var")
+            raise SiteError('error.site_exists', name=path.name)
         map_yaml = Path(map_yaml)
         info = read_yaml(map_yaml)
         image = map_yaml.parent / str(info.get('image', ''))
         if not image.is_file() or 'resolution' not in info or 'origin' not in info:
-            raise SiteError(f'{map_yaml.name} bir harita dosyası değil')
+            raise SiteError('error.not_a_map', file=map_yaml.name)
         try:
             path.mkdir(parents=True)
             shutil.copyfile(image, path / f'harita{image.suffix}')
         except OSError as error:
-            raise SiteError(f'Depo oluşturulamadı: {error.strerror}') from error
+            raise SiteError('error.site_not_created', error=error.strerror) from error
         write_yaml(path / 'harita.yaml', {**info, 'image': f'harita{image.suffix}'})
         write_yaml(path / 'site.yaml', {'map': 'harita.yaml', 'points': {}})
         return cls(root, path.name)
@@ -162,7 +164,7 @@ class Site:
         if new == old:
             return new
         if new in self.points:
-            raise SiteError(f"'{new}' adında bir nokta zaten var")
+            raise SiteError('error.point_exists', name=new)
         self.points = {new if name == old else name: p for name, p in self.points.items()}
         self.save_points()
         for name in self.missions_using(old):
@@ -176,7 +178,7 @@ class Site:
     def delete_point(self, name):
         users = self.missions_using(name)
         if users:
-            raise SiteError(f"'{name}' şu görevlerde kullanılıyor: {', '.join(users)}")
+            raise SiteError('error.point_in_use', name=name, missions=', '.join(users))
         del self.points[name]
         self.save_points()
 
@@ -202,13 +204,13 @@ class Site:
     def load_mission(self, name):
         path = self.mission_path(name)
         if not path.is_file():
-            raise SiteError(f"'{name}' adında bir görev yok")
+            raise SiteError('error.mission_not_found', name=name)
         data = read_yaml(path)
         try:
             steps = [Step(str(s['action']), str(s.get('point', '')),
                           number(s.get('seconds', 0.0))) for s in data.get('steps') or []]
         except (AttributeError, KeyError, TypeError, ValueError) as error:
-            raise SiteError(f"'{name}' görevinin adımları bozuk") from error
+            raise SiteError('error.steps_corrupt', name=name) from error
         return Mission(steps, bool(data.get('loop', False)))
 
     def save_mission(self, name, mission):
@@ -221,7 +223,7 @@ class Site:
         new = clean_name(new)
         if new != old:
             if self.mission_path(new).exists():
-                raise SiteError(f"'{new}' adında bir görev zaten var")
+                raise SiteError('error.mission_exists', name=new)
             self.mission_path(old).rename(self.mission_path(new))
         return new
 
@@ -246,9 +248,9 @@ def check(mission, points, loaded=False, start=0, loop=None):
     """
     steps = mission.steps
     if not steps:
-        return [Issue(-1, 'Görevde adım yok')]
+        return [Issue(-1, message('issue.no_steps'))]
     if not 0 <= start < len(steps):
-        return [Issue(-1, f'Görevde {start + 1}. adım yok')]
+        return [Issue(-1, message('issue.step_not_found', step=start + 1))]
     order = list(range(start, len(steps)))
     if mission.loop if loop is None else loop:
         order += range(len(steps))
@@ -256,44 +258,41 @@ def check(mission, points, loaded=False, start=0, loop=None):
     issues = []
     rack_at = {}    # nokta -> görev sırasında oraya raf bırakıldı mı / oradan alındı mı
 
-    def report(index, message, blocking=True):
-        issue = Issue(index, message, blocking)
+    def report(index, code, blocking=True, **values):
+        issue = Issue(index, message(code, **values), blocking)
         if issue not in issues:
             issues.append(issue)
 
     for index in order:
         step = steps[index]
         if step.action not in ACTIONS:
-            report(index, f"Bilinmeyen adım: '{step.action}'")
+            report(index, 'error.unknown_action', action=step.action)
             continue
         if step.action == 'wait':
             if step.seconds <= 0:
-                report(index, 'Bekleme süresi sıfırdan büyük olmalı')
+                report(index, 'issue.wait_is_zero')
             continue
         if not step.point:
-            report(index, 'Nokta seçilmedi')
+            report(index, 'issue.no_point')
             continue
         if step.point not in points:
-            report(index, f"'{step.point}' noktası bu depoda yok")
+            report(index, 'issue.point_not_found', point=step.point)
             continue
         rack = rack_at.get(step.point)
         if step.action == 'pick':
             if loaded:
-                report(index, 'Robotun üstünde zaten yük var, önce bırakmalı')
+                report(index, 'issue.already_loaded')
             elif rack is False:
-                report(index, 'Buradaki raf görevde zaten alınıyor. Yerine yenisi '
-                              'konmazsa görev burada durur', False)
+                report(index, 'issue.rack_already_taken', False)
             loaded = True
             rack_at[step.point] = False
         elif step.action == 'drop':
             if not loaded:
-                report(index, 'Robotun üstünde yük yok, önce almalı')
+                report(index, 'issue.not_loaded')
             elif rack:
-                report(index, 'Buraya görevde zaten raf bırakılıyor. Yer boşalana kadar '
-                              'robot bekler', False)
+                report(index, 'issue.place_already_filled', False)
             loaded = False
             rack_at[step.point] = True
         elif rack:
-            report(index, 'Bu noktada görevde bırakılan raf duruyor, robot oraya '
-                          'gidemeyebilir', False)
+            report(index, 'issue.rack_in_the_way', False)
     return issues

@@ -8,6 +8,7 @@ import json
 import time
 from urllib.parse import unquote
 
+from kasva_control.messages import message
 from kasva_control.missions import SiteError
 from kasva_interfaces.msg import MissionStatus
 from tornado.httputil import parse_body_arguments
@@ -16,7 +17,7 @@ from tornado.websocket import WebSocketClosedError, WebSocketHandler
 
 from .library import number, text
 
-PROTOCOL = 1
+PROTOCOL = 2
 LOGIN_TIMEOUT = 60.0    # s, PIN girmeyen bağlantı kapatılır
 MAX_FAILURES = 5        # bir adresten dakikada en çok bu kadar yanlış PIN
 HEARTBEAT = 1.0         # s, konum değişmese de bu aralıkla gönderilir
@@ -28,11 +29,18 @@ STATES = {
     MissionStatus.SUCCEEDED: 'succeeded', MissionStatus.FAILED: 'failed',
     MissionStatus.STOPPED: 'stopped'}
 NO_STATUS = {'connected': False, 'state': 'idle', 'site': '', 'mission': '', 'step': -1,
-             'resume_step': -1, 'round': 0, 'loaded': False, 'message': ''}
+             'resume_step': -1, 'round': 0, 'loaded': False, 'message': None}
 
 
 def encode(kind, data):
     return json.dumps({'type': kind, **data}, ensure_ascii=False)
+
+
+def reason(error):
+    """Hatanın kullanıcıya gösterilecek iletisi."""
+    if isinstance(error, SiteError):
+        return error.message
+    return message('error.system', error=str(error))
 
 
 class Gateway:
@@ -70,7 +78,8 @@ class Gateway:
         self.status = {
             'connected': True, 'state': STATES.get(msg.state, 'idle'), 'site': msg.site,
             'mission': msg.mission, 'step': msg.step, 'resume_step': msg.resume_step,
-            'round': msg.round, 'loaded': msg.loaded, 'message': msg.message}
+            'round': msg.round, 'loaded': msg.loaded,
+            'message': json.loads(msg.message) if msg.message else None}
         self.site = msg.site or self.site
         self.broadcast('status', self.status)
         if self.status['state'] != 'running':
@@ -143,7 +152,7 @@ class Gateway:
             try:
                 kind, data = 'site', self.library.view(name, self.starts_loaded())
             except (SiteError, OSError) as error:
-                kind, data = 'notice', {'message': str(error)}
+                kind, data = 'notice', {'message': reason(error)}
             message = encode(kind, data)
             for client in self.clients:
                 if client.site == name:
@@ -155,10 +164,10 @@ class Gateway:
         now = time.monotonic()
         recent = [t for t in self.failures.get(address, []) if now - t < 60]
         if len(recent) >= MAX_FAILURES:
-            raise SiteError('Çok fazla yanlış PIN girildi. Bir dakika sonra yeniden deneyin')
+            raise SiteError('error.too_many_pins')
         if not hmac.compare_digest(pin.encode(errors='replace'), self.pin.encode()):
             self.failures[address] = [*recent, now]
-            raise SiteError('PIN yanlış')
+            raise SiteError('error.wrong_pin')
         self.failures.pop(address, None)
 
     def welcome(self, client):
@@ -174,7 +183,7 @@ class Gateway:
             try:
                 self.open_site(client, name)
             except (SiteError, OSError) as error:
-                client.send('notice', encode('notice', {'message': str(error)}))
+                client.send('notice', encode('notice', {'message': reason(error)}))
 
     def sites_message(self):
         return encode('sites', {'sites': self.library.sites(), 'robot_site': self.site})
@@ -201,13 +210,13 @@ class Gateway:
         vazgeçmişken robot yola çıkmasın. Cihaz, robottan aldığı son zamanı geri yollar.
         """
         if not 0 <= time.monotonic() - number(command, 'time') + 0.01 <= limit:
-            raise SiteError('Komut robota geç ulaştı, uygulanmadı. Yeniden deneyin')
+            raise SiteError('error.too_late')
 
     def check_manual(self):
         if not self.status['connected']:
-            raise SiteError('Görev yürütücü çalışmıyor')
+            raise SiteError('error.runner_offline')
         if self.status['state'] == 'running':
-            raise SiteError('Görev çalışırken elle sürülemez, önce durdurun')
+            raise SiteError('error.driving_during_mission')
 
     async def run(self, client, command):
         """Komutu uygular, sonucunu verir. Kullanıcıya gösterilecek hata SiteError'dır."""
@@ -217,7 +226,7 @@ class Gateway:
         elif op == 'watch':
             sensors = command.get('sensors')
             if not isinstance(sensors, list) or any(s not in list(SENSORS) for s in sensors):
-                raise SiteError("'sensors' yalnızca scan ve camera içerebilir")
+                raise SiteError('error.sensors_invalid')
             client.watching = set(sensors)
             self.update_sensors()
         elif op == 'drive':
@@ -229,7 +238,7 @@ class Gateway:
         elif op == 'lift':
             up = command.get('up')
             if type(up) is not bool:
-                raise SiteError("'up' true ya da false olmalı")
+                raise SiteError('error.up_invalid')
             self.check_age(command, MAX_AGE)
             async with self.robot_lock:
                 await self.link.lift(up)
@@ -239,7 +248,7 @@ class Gateway:
         elif op == 'start':
             step = command.get('step', 0)
             if type(step) is not int or not 0 <= step < 2 ** 31:
-                raise SiteError("'step' sıfır ya da pozitif tam sayı olmalı")
+                raise SiteError('error.start_step_invalid')
             self.check_age(command, MAX_AGE)
             mission, site = text(command, 'mission'), client.site
             async with self.robot_lock:
@@ -248,17 +257,17 @@ class Gateway:
             self.check_age(command, MAX_AGE)
             async with self.robot_lock:
                 if self.status['resume_step'] < 0:
-                    raise SiteError('Yarıda kalan görev yok')
+                    raise SiteError('error.nothing_to_resume')
                 await self.link.start(
                     self.status['site'], self.status['mission'], self.status['resume_step'])
         elif isinstance(op, str) and op in self.library.edits:
             if not client.site:
-                raise SiteError('Önce bir depo açın')
+                raise SiteError('error.no_site_open')
             result = self.library.edit(client.site, command)
             self.refresh(client.site)
             return result
         else:
-            raise SiteError(f'Bilinmeyen komut: {op}')
+            raise SiteError('error.unknown_command', op=str(op))
         return None
 
 
@@ -308,13 +317,13 @@ class Client(WebSocketHandler):
         except WebSocketClosedError:
             pass
 
-    def on_message(self, message):
+    def on_message(self, received):
         try:
-            command = json.loads(message)
+            command = json.loads(received)
         except (ValueError, RecursionError):
             command = None
         if not isinstance(command, dict):
-            self.reply(None, error='İleti JSON nesnesi olmalı')
+            self.reply(None, error=message('error.not_json'))
         elif self in self.gateway.clients:
             # Beklemeden sıradaki iletiye geç: durdur, başlat'ın yanıtını beklemesin
             self.launch(self.run(command))
@@ -324,10 +333,10 @@ class Client(WebSocketHandler):
     def login(self, command):
         try:
             if command.get('op') != 'login':
-                raise SiteError('Önce PIN girin')
+                raise SiteError('error.pin_required')
             self.gateway.check_pin(self.request.remote_ip, text(command, 'pin'))
         except SiteError as error:
-            self.reply(command.get('id'), error=str(error))
+            self.reply(command.get('id'), error=error.message)
             return
         self.login_timer.cancel()
         self.reply(command.get('id'), {'protocol': PROTOCOL})
@@ -337,7 +346,7 @@ class Client(WebSocketHandler):
         try:
             result = await self.gateway.run(self, command)
         except (SiteError, OSError) as error:
-            self.reply(command.get('id'), error=str(error))
+            self.reply(command.get('id'), error=reason(error))
         else:
             self.reply(command.get('id'), result)
 
@@ -364,7 +373,7 @@ class Upload(RequestHandler):
             self.gateway.check_pin(
                 self.request.remote_ip, unquote(self.request.headers.get('X-Pin', '')))
         except SiteError as error:
-            self.refuse(403, error)
+            self.refuse(403, error.message)
 
     def data_received(self, chunk):
         self.body += chunk
@@ -377,17 +386,17 @@ class Upload(RequestHandler):
             name = fields['name'][0].decode()
             map_file, image = files['map'][0], files['image'][0]
         except (KeyError, UnicodeDecodeError):
-            self.refuse(400, 'Ad ve harita dosyaları gerekli')
+            self.refuse(400, message('error.upload_incomplete'))
             return
         try:
             self.write({'result': self.gateway.create_site(
                 name, map_file['body'], image['body'], image['filename'])})
         except (SiteError, OSError) as error:
-            self.refuse(400, error)
+            self.refuse(400, reason(error))
 
-    def refuse(self, code, error):
-        self.set_status(code)
-        self.finish({'message': str(error)})
+    def refuse(self, status, content):
+        self.set_status(status)
+        self.finish({'message': content})
 
 
 class Page(StaticFileHandler):

@@ -1,4 +1,4 @@
-# Gateway protokolü (sürüm 1)
+# Gateway protokolü (sürüm 2)
 
 Adres `ws://<robot>:8080/ws`. Her ileti bir JSON nesnesidir. Uzunluklar metre, açılar radyandır;
 konumlar harita çerçevesindedir.
@@ -14,18 +14,26 @@ olabilir.
 
 ```json
 {"type": "reply", "id": 7, "ok": true, "result": null}
-{"type": "reply", "id": 7, "ok": false, "message": "Kullanıcıya gösterilecek açıklama"}
+{"type": "reply", "id": 7, "ok": false, "message": {"code": "error.point_not_found", "values": {"name": "A"}}}
 ```
 
-Robotun gönderdiği açıklamalar (`message`, `issue`) Türkçedir. Web arayüzü bunları `web/i18n.js`
-içindeki sözlükle çevirir; yeni bir açıklama eklenince karşılığı oraya da yazılmalıdır.
+Kullanıcıya gösterilecek iletiler (`message`, `issue`) metin olarak değil, kodu ve değerleriyle
+gelir; ileti yoksa `null` olur. Metni cihaz kendi dilinde yazar. Kodların Türkçe ve İngilizce
+metinleri `web/lang/` içindedir, metindeki `{name}` yerine aynı adlı değer konur. Bir değer de ileti
+olabilir:
+
+```json
+{"code": "runner.failed", "values": {"reason": {"code": "fault.rack_not_found", "values": {}}}}
+```
+
+Yeni bir kod eklenince metni `web/lang/` içindeki her dosyaya yazılmalıdır.
 
 İlk komut `login` olmalıdır; öncesinde başka komut kabul edilmez. PIN'i 60 saniye içinde
 girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN denenebilir.
 
 | `op` | Alanlar | `result` |
 |---|---|---|
-| `login` | `pin` | `{"protocol": 1}` |
+| `login` | `pin` | `{"protocol": 2}` |
 | `open_site` | `site` | |
 | `add_point` | `x`, `y`, `yaw`, `name` (isteğe bağlı) | noktanın adı |
 | `set_point` | `name`, `x`, `y`, `yaw` | |
@@ -69,7 +77,7 @@ durduran `drive` için hiç bakılmaz. Asansör hareket ederken sürüş komutla
 Harita büyük olabileceği için ayrı bir HTTP isteğiyle gönderilir, `stop` arkasında beklemez:
 `POST /sites`, `multipart/form-data`; alanları `name`, `map` (Nav2'nin `.yaml` dosyası) ve `image`
 (`.pgm`, `.png` ya da `.bmp`). PIN, `X-Pin` başlığında URL kodlamasıyla verilir. Yanıt
-`{"result": "deponun adı"}`, hatada `{"message": "açıklama"}` olur.
+`{"result": "deponun adı"}`, hatada `{"message": {"code": ..., "values": {...}}}` olur.
 
 ## Bildirimler (robottan cihaza)
 
@@ -94,7 +102,8 @@ yeniden gelir. Her ileti o türün tam halidir, öncekinin yerine geçer.
 görev başlatılamaz. Adımlarda `action`, `point`, `seconds` yanında denetimin bulduğu sorun
 (`issue`) ve bunun başlatmayı engelleyip engellemediği (`blocking`) vardır.
 
-`status` alanları [MissionStatus.msg](../kasva_interfaces/msg/MissionStatus.msg) ile aynıdır.
+`status` alanları [MissionStatus.msg](../kasva_interfaces/msg/MissionStatus.msg) ile aynıdır; ROS'ta
+`message` aynı iletinin JSON metnidir.
 
 ## Bağlantının kopması
 

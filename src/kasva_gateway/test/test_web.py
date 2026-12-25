@@ -14,6 +14,7 @@ import re
 
 from harness import PIN, scenario, WEB
 import kasva_control
+from kasva_control.messages import message
 from kasva_control.missions import list_sites, Mission, Site, Step
 import kasva_gateway
 from kasva_interfaces.msg import MissionStatus
@@ -292,7 +293,7 @@ def test_mission_is_played_and_followed(sites):
             await expect(page.locator('.robot')).to_have_count(1)
             await button(page, 'Başlat: Taşı').click()
             runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=1, round=1,
-                          loaded=True, message='B: gidiliyor')
+                          loaded=True, code='runner.going', values={'point': 'B'})
             await expect(page.locator('.step.current')).to_contain_text('Yük bırak')
             await expect(page.get_by_label('Görevin adı')).to_be_disabled()
             runner.plan((0.0, 0.0), (1.0, 0.0), (2.0, 0.0))
@@ -306,7 +307,8 @@ def test_mission_is_played_and_followed(sites):
                 ('start', 'depo', 'Taşı', 0), ('stop',), ('start', 'depo', 'Taşı', 1)]
             runner.accept = False
             await button(page, 'Devam et: 2. adım').click()
-            await expect(page.get_by_role('alert')).to_have_text('Önce durdurun')
+            await expect(page.get_by_role('alert')).to_have_text(
+                'Asansör hareket ediyor, durunca yeniden deneyin')
     scenario(sites, test)
 
 
@@ -623,13 +625,14 @@ def test_language_is_chosen_and_remembered(sites):
             await button(page, 'Point: A').click()
             await expect(page.get_by_label('x, metres')).to_have_value('4.00')
 
-            # Robotun Türkçe iletileri, içindeki adlara dokunulmadan çevrilir
+            # Robotun iletileri, içindeki adlara dokunulmadan bu dilde yazılır
             robot.runner.report(state=MissionStatus.FAILED, mission='Taşı', resume_step=0,
-                                message='Görev durdu: raf yerinde görünmüyor')
+                                code='runner.failed',
+                                values={'reason': message('fault.rack_not_found')})
             await expect(page.locator('.now b')).to_have_text(
                 'Mission stopped: the rack is not in its place')
             robot.runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0,
-                                message='Nokta: gidiliyor')
+                                code='runner.going', values={'point': 'Nokta'})
             await expect(page.locator('.now b')).to_have_text('Nokta: driving there')
 
             await page.get_by_label('Language').select_option('tr')
@@ -646,54 +649,47 @@ def test_first_language_is_the_device_language(sites):
     scenario(sites, test)
 
 
-def messages():
-    """Python kodunun kullanıcıya gösterdiği iletiler; değerlerin yerinde 7 vardır."""
-    def texts(node):
-        if isinstance(node, ast.IfExp):
-            yield from texts(node.body)
-            yield from texts(node.orelse)
-        elif isinstance(node, ast.JoinedStr):
-            yield ''.join(p.value if isinstance(p, ast.Constant) else '7' for p in node.values)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            yield node.value
+CODE = re.compile(r'[a-z]+\.(?!(?:html|js|yaml)$)[a-z_]+')      # dosya adları kod değildir
 
-    control, gateway = (Path(p.__file__).parent for p in (kasva_control, kasva_gateway))
-    found = set()
-    for file in (control / 'missions.py', control / 'mission_runner.py', gateway / 'library.py',
-                 gateway / 'ros_link.py', gateway / 'server.py', gateway / 'site_map.py'):
-        for node in ast.walk(ast.parse(file.read_text(encoding='utf-8'))):
-            if isinstance(node, ast.Call):
-                name = getattr(node.func, 'id', getattr(node.func, 'attr', ''))
-                values = [k.value for k in node.keywords if k.arg in ('message', 'error')]
-                if name in ('SiteError', 'MissionError', 'Issue', 'report', 'refuse', 'end'):
-                    values += node.args
-            elif isinstance(node, ast.Assign) and any(
-                    'message' in (getattr(t, 'id', ''), getattr(t, 'attr', ''))
-                    for t in node.targets):
-                values = [node.value]
-            else:
+
+def robot_messages():
+    """Python kodunun gönderdiği iletiler: (kod, değerlerinin adları)."""
+    folders = [Path(package.__file__).parent for package in (kasva_control, kasva_gateway)]
+    for file in (file for folder in folders for file in folder.glob('*.py')):
+        for call in ast.walk(ast.parse(file.read_text(encoding='utf-8'))):
+            if not isinstance(call, ast.Call):
                 continue
-            found.update(text for value in values for text in texts(value) if text)
-    return sorted(found)
+            values = {k.arg for k in call.keywords} - {'blocking'}
+            for part in (part for argument in call.args for part in (
+                    (argument.body, argument.orelse) if isinstance(argument, ast.IfExp)
+                    else (argument,))):
+                if isinstance(part, ast.Constant) and CODE.fullmatch(str(part.value)):
+                    yield part.value, values
 
 
-def test_everything_is_translated(sites):
+def test_every_language_has_every_text(sites):
     async def test(robot):
+        async with opened(robot, login=False) as page:
+            languages = {file.stem: await page.evaluate(
+                "name => import(`./lang/${name}.js`).then(file => file.default)", file.stem)
+                for file in WEB.glob('lang/*.js')}
+            offered = await page.evaluate(
+                "import('./i18n.js').then(({ LANGUAGES }) => Object.keys(LANGUAGES))")
+        assert set(languages) == set(offered) == {'tr', 'en'}
+
+        def blanks(text):
+            return set(re.findall(r'\{(\w+)\}', text))
+        turkish = {code: blanks(text) for code, text in languages['tr'].items()}
+        for texts in languages.values():
+            assert {code: blanks(text) for code, text in texts.items()} == turkish
+            assert all(texts.values())
+
+        # Kullanılan her kodun metni vardır, kullanılmayan metin kalmamıştır
+        sent = list(robot_messages())
         source = ''.join(file.read_text(encoding='utf-8') for file in WEB.glob('*.js'))
-        used = set(re.findall(r"\bt\(\s*'([^']+)'", source))
-        used |= set(re.findall(r"\blabel: '([^']+)'", source))
-        sent = messages()
-        sent += re.findall(r"new Error\('([^']+)'\)", source)
-        sent += re.findall(r"\btoast\('([^']+)'\)", source)
-        assert len(used) > 80 and len(sent) > 60
-        async with opened(robot, {**DESKTOP, 'locale': 'en-US'}, login=False) as page:
-            # Bunlar iki dilde de aynıdır
-            assert await page.evaluate(
-                "used => import('./i18n.js').then(({ t }) => used.filter(x => t(x) === x))",
-                sorted(used)) == ['Joypad', 'Lidar']
-            assert await page.evaluate(
-                "sent => import('./i18n.js').then(({ translate }) =>"
-                ' sent.filter(x => translate(x) === x))', sent) == []
+        used = {code for code in re.findall(r"'([a-z_.]+)'", source) if CODE.fullmatch(code)}
+        assert used | {code for code, _ in sent} == set(turkish)
+        assert [(code, values) for code, values in sent if values != turkish[code]] == []
     scenario(sites, test)
 
 

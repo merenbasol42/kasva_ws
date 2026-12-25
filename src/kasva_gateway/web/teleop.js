@@ -13,15 +13,15 @@ const PERIOD = 100          // ms; komut kesilince robot kendisi durur (manual_t
 const CAMERA_SILENCE = 2000
 
 const SPEEDS = [            // m/s ve rad/s
-  { label: 'Yavaş', icon: 'stat_1', speed: 0.15, turn: 0.4 },
-  { label: 'Orta', icon: 'stat_2', speed: 0.3, turn: 0.7 },
-  { label: 'Hızlı', icon: 'stat_3', speed: 0.5, turn: 1 },
+  { label: 'drive.slow', icon: 'stat_1', speed: 0.15, turn: 0.4 },
+  { label: 'drive.medium', icon: 'stat_2', speed: 0.3, turn: 0.7 },
+  { label: 'drive.fast', icon: 'stat_3', speed: 0.5, turn: 1 },
 ]
 const DIRECTIONS = {
-  forward: { arrow: 'arrow_upward', label: 'İleri', speed: 1, turn: 0, keys: ['ArrowUp', 'KeyW'] },
-  left: { arrow: 'arrow_back', label: 'Sola dön', speed: 0, turn: 1, keys: ['ArrowLeft', 'KeyA'] },
-  back: { arrow: 'arrow_downward', label: 'Geri', speed: -1, turn: 0, keys: ['ArrowDown', 'KeyS'] },
-  right: { arrow: 'arrow_forward', label: 'Sağa dön', speed: 0, turn: -1, keys: ['ArrowRight', 'KeyD'] },
+  forward: { arrow: 'arrow_upward', label: 'drive.forward', speed: 1, turn: 0, keys: ['ArrowUp', 'KeyW'] },
+  left: { arrow: 'arrow_back', label: 'drive.left', speed: 0, turn: 1, keys: ['ArrowLeft', 'KeyA'] },
+  back: { arrow: 'arrow_downward', label: 'drive.back', speed: -1, turn: 0, keys: ['ArrowDown', 'KeyS'] },
+  right: { arrow: 'arrow_forward', label: 'drive.right', speed: 0, turn: -1, keys: ['ArrowRight', 'KeyD'] },
 }
 
 // Joypad: kolun merkezden en çok uzaklaşması (genişliğinin oranı) ve ortadaki boşluk.
@@ -137,7 +137,7 @@ function joypadStick() {
   const at = stick()
   const end = event => letGo(event.pointerId)
   return h('div', {
-    class: at ? 'joypad held' : 'joypad', role: 'group', 'aria-label': t('Joypad'),
+    class: at ? 'joypad held' : 'joypad', role: 'group', 'aria-label': t('drive.joypad'),
     'aria-disabled': String(!canDrive()),
     onpointerdown: event => {
       if (event.button !== 0 || stick())
@@ -171,20 +171,20 @@ function toggleJoypad() {
 
 const drivingPad = () => h('div', {
   key: joypad ? 'joypad' : 'buttons', class: joypad ? 'pad with-joypad' : 'pad',
-  role: 'group', 'aria-label': t('Sürüş'),
+  role: 'group', 'aria-label': t('drive.driving'),
 },
   button('', toggleJoypad, {
     kind: 'pad-kind', icon: joypad ? 'gamepad' : 'joystick',
-    'aria-label': joypad ? t('Düğmelere geç') : t('Joypad’e geç'),
+    'aria-label': joypad ? t('drive.to_buttons') : t('drive.to_joypad'),
   }),
   joypad ? joypadStick() : Object.keys(DIRECTIONS).map(directionButton))
 
 function camera() {
   const fresh = state.camera && Date.now() - state.cameraTime < CAMERA_SILENCE
-  const problem = !online() ? t('Bağlantı yok') : !fresh ? t('Kamera görüntüsü bekleniyor') : ''
+  const problem = !online() ? t('header.offline') : !fresh ? t('drive.waiting_for_camera') : ''
   return [
     state.camera && h('img', {
-      class: problem ? 'camera stale' : 'camera', alt: t('Robotun kamerası'),
+      class: problem ? 'camera stale' : 'camera', alt: t('drive.camera'),
       src: `data:image/jpeg;base64,${state.camera}`,
     }),
     problem && h('p', { class: 'no-camera', role: 'status' }, problem),
@@ -198,23 +198,23 @@ export function teleopPage() {
       camera(),
       miniMap(),
       h('div', { class: 'stage-tools' }, lidarButton())),
-    h('section', { class: 'controls', 'aria-label': t('Elle kontrol') },
+    h('section', { class: 'controls', 'aria-label': t('drive.manual') },
       drivingPad(),
       h('div', { class: 'middle' },
         statusLine(),
         running()
-          ? button(t('Görevi durdur'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
-          : h('div', { key: 'speeds', class: 'speeds', role: 'group', 'aria-label': t('Hız') },
+          ? button(t('drive.stop_mission'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
+          : h('div', { key: 'speeds', class: 'speeds', role: 'group', 'aria-label': t('drive.speed') },
               SPEEDS.map(speed => button(t(speed.label), () => { level = speed; update() }, {
                 key: speed.label, icon: speed.icon, 'aria-pressed': String(level === speed),
                 title: `${decimal(speed.speed)} m/s`,
               }))),
         h('p', { class: 'hint keys' }, joypad
-          ? t('İttikçe hızlanır. Klavyede ok tuşları ya da W A S D.')
-          : t('Basılı tuttukça gider. Klavyede ok tuşları ya da W A S D.'))),
-      h('div', { class: 'lift', role: 'group', 'aria-label': t('Asansör') },
-        button(t('Yükü kaldır'), () => lift(true), { icon: 'upload', disabled: !ready }),
-        button(t('Yükü indir'), () => lift(false), { icon: 'download', disabled: !ready }),
-        h('small', null, !state.status.connected ? '' : state.status.loaded ? t('Robot yüklü') : t('Robot boş')))),
+          ? t('drive.joypad_hint')
+          : t('drive.buttons_hint'))),
+      h('div', { class: 'lift', role: 'group', 'aria-label': t('lift.lift') },
+        button(t('lift.raise'), () => lift(true), { icon: 'upload', disabled: !ready }),
+        button(t('lift.lower'), () => lift(false), { icon: 'download', disabled: !ready }),
+        h('small', null, !state.status.connected ? '' : state.status.loaded ? t('common.robot_loaded') : t('common.robot_empty')))),
   ]
 }

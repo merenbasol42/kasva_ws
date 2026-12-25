@@ -5,7 +5,7 @@ import base64
 import io
 import json
 
-from harness import PIN, scenario
+from harness import PIN, REFUSAL, scenario
 from kasva_control.missions import list_sites, Site
 from kasva_gateway import server
 from kasva_interfaces.msg import MissionStatus
@@ -35,10 +35,11 @@ def test_nothing_is_told_or_done_without_the_pin(sites):
         assert (await device.ask('start', mission='Taşı', time=0))['ok'] is False
         assert (await device.ask('login'))['ok'] is False
         for _ in range(server.MAX_FAILURES):
-            assert (await device.ask('login', pin='999999'))['message'] == 'PIN yanlış'
+            reply = await device.ask('login', pin='999999')
+            assert reply['message']['code'] == 'error.wrong_pin'
         # Yeniden bağlanmak denemeleri sıfırlamaz, doğru PIN de beklemek zorundadır
         other = await robot.device(login=False)
-        assert 'Bir dakika' in (await other.ask('login', pin=PIN))['message']
+        assert (await other.ask('login', pin=PIN))['message']['code'] == 'error.too_many_pins'
         assert set(device.latest) == set(other.latest) == {'reply'}
         assert robot.runner.calls == []
     scenario(sites, test)
@@ -81,12 +82,12 @@ def test_missions_are_played(sites):
         device = await robot.device()
         assert (await device.play('start', mission='Taşı'))['ok']
         assert (await device.ask('stop'))['ok']
-        assert (await device.play('resume'))['message'] == 'Yarıda kalan görev yok'
+        assert (await device.play('resume'))['message']['code'] == 'error.nothing_to_resume'
         robot.runner.report(state=MissionStatus.STOPPED, mission='Taşı', resume_step=1)
         await device.until(lambda latest: latest['status']['resume_step'] == 1)
         assert (await device.play('resume'))['ok']
         robot.runner.accept = False
-        assert (await device.play('start', mission='Taşı'))['message'] == 'Önce durdurun'
+        assert (await device.play('start', mission='Taşı'))['message'] == REFUSAL
         assert (await device.play('start', mission='Taşı', step=-1))['ok'] is False
         assert robot.runner.calls == [
             ('start', 'depo', 'Taşı', 0), ('stop',), ('start', 'depo', 'Taşı', 1),
@@ -110,10 +111,10 @@ def test_silent_robot_is_reported(sites, monkeypatch):
         monkeypatch.setattr('kasva_gateway.ros_link.REPLY_TIMEOUT', 0.2)
         robot.link.executor_.remove_node(robot.runner)
         await asyncio.sleep(0.1)    # süren bekleyiş düğümün servislerini hâlâ dinliyor
-        assert (await device.ask('stop'))['message'] == 'Robot yanıt vermedi'
+        assert (await device.ask('stop'))['message']['code'] == 'error.no_reply'
         robot.runner.destroy_node()
         await device.until(lambda latest: not latest['status']['connected'])
-        assert (await device.ask('stop'))['message'] == 'Görev yürütücü çalışmıyor'
+        assert (await device.ask('stop'))['message']['code'] == 'error.runner_offline'
     scenario(sites, test)
 
 
@@ -124,7 +125,8 @@ def test_late_command_does_not_move_the_robot(sites, monkeypatch):
         seen = device.latest['robot']['time']
         await asyncio.sleep(0.4)
         for op, fields in (('start', {'mission': 'Taşı'}), ('resume', {})):
-            assert 'geç ulaştı' in (await device.ask(op, time=seen, **fields))['message']
+            reply = await device.ask(op, time=seen, **fields)
+            assert reply['message']['code'] == 'error.too_late'
             assert (await device.ask(op, **fields))['ok'] is False
         assert robot.runner.calls == []
         assert (await device.ask('stop'))['ok']     # durdurmak için geç değildir
@@ -181,20 +183,21 @@ def test_robot_is_driven_and_lifted_by_hand(sites, monkeypatch):
         assert (await device.play('lift', up='evet'))['ok'] is False
         assert (await device.play('drive', speed='hızlı', turn=0))['ok'] is False
         runner.accept = False
-        assert (await device.play('lift', up=False))['message'] == 'Önce durdurun'
+        assert (await device.play('lift', up=False))['message'] == REFUSAL
         assert runner.calls == [('lift', True), ('lift', False)]
 
         runner.report(state=MissionStatus.RUNNING, mission='Taşı', step=0)
         await device.until(lambda latest: latest['status']['state'] == 'running')
-        assert 'önce durdurun' in (await device.play('drive', speed=0.3, turn=0))['message']
+        reply = await device.play('drive', speed=0.3, turn=0)
+        assert reply['message']['code'] == 'error.driving_during_mission'
         runner.report(state=MissionStatus.STOPPED)
         await device.until(lambda latest: latest['status']['state'] == 'stopped')
 
         monkeypatch.setattr(server, 'MAX_DRIVE_AGE', 0.1)
         seen = device.latest['robot']['time']
         await asyncio.sleep(0.2)
-        assert 'geç ulaştı' in (
-            await device.ask('drive', speed=0.3, turn=0, time=seen))['message']
+        reply = await device.ask('drive', speed=0.3, turn=0, time=seen)
+        assert reply['message']['code'] == 'error.too_late'
         assert (await device.ask('drive', speed=0, turn=0))['ok']   # durmak için geç değildir
         await asyncio.sleep(0.2)
         assert runner.driven == [(0.3, -0.5), (0.0, 0.0)]
@@ -230,7 +233,7 @@ def test_new_site_is_uploaded(sites):
                 ('Yeni', [('map', 'oda.yaml', info[2].replace(b'0.05', b'0')), image], PIN, 400),
                 ('../Yeni', [info, image], PIN, 400), ('depo', [info, image], PIN, 400)):
             answer = await upload(robot, name, files, pin)
-            assert answer[0] == code and answer[1]['message']
+            assert answer[0] == code and answer[1]['message']['code']
         assert list_sites(sites) == ['depo']
 
         assert await upload(robot, 'Yeni', [info, image]) == (200, {'result': 'Yeni'})

@@ -22,7 +22,7 @@ export const state = {
   fresh: '',          // yeni konan nokta; haritaya basılana kadar yön tutamacı vurgulanır
   tab: 'map',         // dar ekranda görünen bölüm
   dialog: '',
-  toast: '',
+  toast: null,        // gösterilen uyarı: { code, values }
 }
 
 let draw = () => {}
@@ -40,7 +40,7 @@ export function toast(message) {
   state.toast = message
   clearTimeout(toastTimer)
   if (message)
-    toastTimer = setTimeout(() => toast(''), 6000)
+    toastTimer = setTimeout(() => toast(null), 6000)
   update()
 }
 
@@ -156,7 +156,7 @@ export const freshScan = () =>
 // Çalışan görevin adımları değişirse gösterilen adım kayar
 export const locked = () => running() && here() && state.status.mission === state.mission
 export const problem = mission =>
-  mission.issue || (mission.steps.find(step => step.blocking)?.issue ?? '')
+  mission.issue ?? mission.steps.find(step => step.blocking)?.issue
 
 // Komutlar
 
@@ -164,7 +164,7 @@ async function attempt(promise) {
   try {
     return await promise
   } catch (error) {
-    toast(error.message)
+    toast(error.notice)
   }
 }
 
@@ -176,7 +176,7 @@ export async function openSite(name) {
   } catch (error) {
     if (!error.refused)
       return              // kopmuş; yeniden bağlanınca açılır
-    toast(error.message)
+    toast(error.notice)
     wanted = before === name ? '' : before
     if (!wanted && state.robotSite && state.robotSite !== name)
       openSite(state.robotSite)
@@ -207,7 +207,7 @@ async function edit(op, fields, { now, done } = {}) {
 const showMission = name => { state.mission = name }
 const showPoint = name => { state.point = name }
 
-export const createMission = () => edit('create_mission', { name: t('Görev') }, { done: showMission })
+export const createMission = () => edit('create_mission', { name: t('mission.default_name') }, { done: showMission })
 export const copyMission = name => edit('copy_mission', { name }, { done: showMission })
 export const deleteMission = name => edit('delete_mission', { name })
 export const renameMission = (name, new_name) =>
@@ -222,7 +222,7 @@ export function changeMission(change) {
   edit('save_mission', { name: mission.name, loop: mission.loop, steps })
 }
 
-export const addPoint = ({ x, y, yaw }) => edit('add_point', { x, y, yaw, name: t('Nokta') }, {
+export const addPoint = ({ x, y, yaw }) => edit('add_point', { x, y, yaw, name: t('point.default_name') }, {
   done: name => { showPoint(name); state.fresh = name },
 })
 export const deletePoint = name => edit('delete_point', { name })
@@ -249,7 +249,7 @@ export async function drive(speed, turn) {
     return true
   } catch (error) {
     if (error.refused)
-      toast(error.message)
+      toast(error.notice)
     return false
   }
 }

@@ -19,7 +19,7 @@ class SiteMap:
             with Image.open(image_file) as image:
                 self.image = image.convert('L')
         except (OSError, ValueError, Image.DecompressionBombError) as error:
-            raise SiteError(f'Harita görüntüsü açılamadı: {image_file.name}') from error
+            raise SiteError('error.image_unreadable', file=image_file.name) from error
         try:
             self.resolution = float(info['resolution'])
             self.x, self.y = float(info['origin'][0]), float(info['origin'][1])
@@ -29,7 +29,7 @@ class SiteMap:
                     self.resolution + self.x + self.y + occupied)):
                 raise ValueError('ölçüler geçersiz')
         except (IndexError, KeyError, TypeError, ValueError) as error:
-            raise SiteError(f'{map_file.name} beklenen biçimde değil') from error
+            raise SiteError('error.file_invalid', file=map_file.name) from error
         gray = np.asarray(self.image, dtype=float)
         self.free = (gray if negate else 255 - gray) < occupied
 

@@ -22,18 +22,18 @@ function loginView() {
   },
     preferences(),
     h('h1', null, 'Kasva'),
-    h('label', { for: 'pin' }, t('Robotun PIN’i')),
+    h('label', { for: 'pin' }, t('login.pin')),
     h('input', { id: 'pin', name: 'pin', inputmode: 'numeric', autocomplete: 'off', required: true, autofocus: true }),
-    h('p', { class: 'hint' }, t('PIN, robot açılırken ekrana yazılır.')),
+    h('p', { class: 'hint' }, t('login.pin_hint')),
     link.error && h('p', { class: 'bad', role: 'alert' }, translate(link.error)),
-    h('button', { class: 'button primary large' }, icon('login'), h('span', null, t('Bağlan'))))
+    h('button', { class: 'button primary large' }, icon('login'), h('span', null, t('login.connect'))))
 }
 
 const waitingView = () => h('div', { class: 'login' },
   preferences(),
   h('h1', null, 'Kasva'),
-  h('p', { role: 'status' }, t('Robota bağlanılıyor…')),
-  h('p', { class: 'hint' }, t('Uzun sürerse robotun açık olduğunu ve bu cihazın aynı ağda bulunduğunu denetleyin.')))
+  h('p', { role: 'status' }, t('login.connecting')),
+  h('p', { class: 'hint' }, t('login.connecting_hint')))
 
 const pageButton = (page, label, symbol) => button(label, () => showPage(page), {
   key: page, icon: symbol, 'aria-pressed': String(state.page === page),
@@ -41,24 +41,24 @@ const pageButton = (page, label, symbol) => button(label, () => showPage(page), 
 
 function header() {
   const { status } = state
-  const [kind, text] = !online() ? ['bad', t('Bağlantı yok')]
-    : !status.connected ? ['warn', t('Robot hazır değil')] : ['good', t('Bağlı')]
+  const [kind, text] = !online() ? ['bad', t('header.offline')]
+    : !status.connected ? ['warn', t('header.robot_not_ready')] : ['good', t('header.connected')]
   return h('header', null,
     h('select', {
-      'aria-label': t('Depo'), value: state.site?.site ?? '', disabled: !online() || !state.sites.length,
+      'aria-label': t('site.site'), value: state.site?.site ?? '', disabled: !online() || !state.sites.length,
       onchange: event => openSite(event.target.value),
     },
-      !state.site && h('option', { key: '?', value: '' }, state.sites.length ? t('Depo seçin') : t('Depo yok')),
+      !state.site && h('option', { key: '?', value: '' }, state.sites.length ? t('site.select') : t('site.none')),
       state.sites.map(name => h('option', { key: name, value: name }, name))),
-    button(t('Yeni depo'), () => { state.dialog = 'site'; update() }, {
-      kind: 'new-site', icon: 'add_home_work', disabled: !online(), title: t('Yeni depo'),
+    button(t('site.new'), () => { state.dialog = 'site'; update() }, {
+      kind: 'new-site', icon: 'add_home_work', disabled: !online(), title: t('site.new'),
     }),
-    h('div', { class: 'pages', role: 'group', 'aria-label': t('Sayfa') },
+    h('div', { class: 'pages', role: 'group', 'aria-label': t('header.page') },
       
-      pageButton('missions', t('Görevler'), 'checklist'),
-      pageButton('drive', t('Teleoperasyon'), 'sports_esports')),
+      pageButton('missions', t('header.missions'), 'checklist'),
+      pageButton('drive', t('header.teleop'), 'sports_esports')),
     h('div', { class: 'grow' }),
-    status.connected && state.page === 'missions' && h('span', { class: 'load-text' }, status.loaded ? t('Robot yüklü') : t('Robot boş')),
+    status.connected && state.page === 'missions' && h('span', { class: 'load-text' }, status.loaded ? t('common.robot_loaded') : t('common.robot_empty')),
     h('span', { class: `connection ${kind}`, role: 'status' }, text),
     preferences())
 }
@@ -71,15 +71,15 @@ function playBar() {
     statusLine(),
     // Çalışırken durdur düğmesi her zaman ekrandadır
     h('div', { class: 'row' }, running()
-      ? button(t('Durdur'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
+      ? button(t('play.stop'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
       : [
-          button(mission ? t('Başlat: {mission}', { mission: mission.name }) : t('Başlat'), () => start(mission.name), {
+          button(mission ? t('play.start_mission', { mission: mission.name }) : t('play.start'), () => start(mission.name), {
             key: 'start', icon: 'play_arrow', kind: paused ? 'large' : 'primary large',
             disabled: !canStart() || !mission?.ready,
           }),
-          paused && button(t('Devam et: {step}. adım', { step: status.resume_step + 1 }), resume, {
+          paused && button(t('play.resume', { step: status.resume_step + 1 }), resume, {
             key: 'resume', icon: 'play_arrow', kind: 'primary large whole', disabled: !canStart(),
-            title: t('Yarıda kalan görev: {mission}', { mission: status.mission }),
+            title: t('play.unfinished', { mission: status.mission }),
           }),
         ]))
 }
@@ -96,8 +96,8 @@ const tab = (name, label, symbol) => h('button', {
   },
 }, icon(symbol), h('span', null, label))
 const tabs = () => h('nav', { role: 'tablist' },
-  tab('map', t('Harita'), 'map'), tab('missions', t('Görevler'), 'checklist'),
-  tab('drive', t('Teleoperasyon'), 'sports_esports'))
+  tab('map', t('header.map'), 'map'), tab('missions', t('header.missions'), 'checklist'),
+  tab('drive', t('header.teleop'), 'sports_esports'))
 
 function closeDialog() {
   state.dialog = ''
@@ -107,10 +107,10 @@ function closeDialog() {
 function deleteDialog() {
   const { mission } = state
   return h('dialog', { key: 'delete', onclose: closeDialog },
-    h('p', null, t('“{mission}” görevi silinsin mi? Bu geri alınamaz.', { mission })),
+    h('p', null, t('mission.confirm_delete', { mission })),
     h('div', { class: 'row end' },
-      button(t('Vazgeç'), closeDialog),
-      button(t('Görevi sil'), () => { deleteMission(mission); closeDialog() }, { icon: 'delete', kind: 'danger' })),
+      button(t('common.cancel'), closeDialog),
+      button(t('mission.delete'), () => { deleteMission(mission); closeDialog() }, { icon: 'delete', kind: 'danger' })),
     toastView())
 }
 
@@ -127,7 +127,7 @@ function siteDialog() {
         const map = files.find(file => /\.ya?ml$/i.test(file.name))
         const image = files.find(file => file !== map)
         if (files.length !== 2 || !map) {
-          toast('Haritanın iki dosyasını birlikte seçin: .yaml ve görüntüsü')
+          toast({ code: 'alert.two_map_files' })
           return
         }
         data.set('map', map)
@@ -138,28 +138,28 @@ function siteDialog() {
           await createSite(data)
           closeDialog()
         } catch (error) {
-          toast(error.message)
+          toast(error.notice)
         }
         sending = false
         update()
       },
     },
-      h('h2', null, t('Yeni depo')),
-      h('label', { for: 'site-name' }, t('Deponun adı')),
+      h('h2', null, t('site.new')),
+      h('label', { for: 'site-name' }, t('site.name')),
       h('input', { id: 'site-name', name: 'name', required: true, maxlength: 60, autocomplete: 'off' }),
-      h('label', { for: 'site-files' }, t('Harita dosyaları')),
+      h('label', { for: 'site-files' }, t('site.files')),
       h('input', { id: 'site-files', name: 'files', type: 'file', multiple: true, required: true }),
       h('p', { class: 'hint' }, 
-        t('map_saver’ın yazdığı .yaml ve .pgm dosyalarını birlikte seçin. Harita robota kopyalanır.')),
+        t('site.files_hint')),
       h('div', { class: 'row end' },
-        button(t('Vazgeç'), closeDialog),
-        h('button', { class: 'button primary', disabled: sending }, sending ? t('Gönderiliyor…') : t('Depoyu oluştur')))),
+        button(t('common.cancel'), closeDialog),
+        h('button', { class: 'button primary', disabled: sending }, sending ? t('site.sending') : t('site.create')))),
     toastView())
 }
 
 // Açık pencere her şeyin üstündedir; uyarı onun içinde çizilmezse görünmez
 const toastView = () => state.toast
-  && h('div', { key: 'toast', class: 'toast', role: 'alert', onclick: () => toast('') }, translate(state.toast))
+  && h('div', { key: 'toast', class: 'toast', role: 'alert', onclick: () => toast(null) }, translate(state.toast))
 
 function page() {
   if (link.state === 'login')
