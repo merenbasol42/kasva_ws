@@ -12,7 +12,8 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
   `library.py` (depo düzenleme), `site_map.py` (harita)
 - `kasva_gateway/web/`: `style.css`, `lang/` (metinler), `js/app.js` (iskelet). `js/` altında üstteki
   alttakini kullanır, tersi olmaz:
-  - `views/`: `missions.js`, `map.js`, `teleop.js`, `header.js`, `playbar.js`, `dialogs.js`, `login.js`
+  - `views/`: `missions.js`, `teleop.js`, `header.js`, `playbar.js`, `dialogs.js`, `login.js`;
+    `map/`: `map.js` (bölüm), `view.js` (yer ve yakınlık), `gestures.js`, `drawing.js`, `point-card.js`
   - `ui/`: `widgets.js` (ortak parçalar), `dom.js`, `icons.js`, `theme.js`
   - `core/`: `store.js` (durum ve komutlar), `link.js` (bağlantı), `i18n.js` (dil seçimi)
 - `kasva_bringup/`: `launch/`, `config/`, `sites/depo/` (noktalar ve görevler)

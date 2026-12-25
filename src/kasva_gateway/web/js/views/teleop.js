@@ -7,7 +7,7 @@ import {
 import { h } from '../ui/dom.js'
 import { icon } from '../ui/icons.js'
 import { button, decimal, statusLine } from '../ui/widgets.js'
-import { lidarButton, miniMap } from './map.js'
+import { lidarButton, miniMap } from './map/map.js'
 
 const PERIOD = 100          // ms; komut kesilince robot kendisi durur (manual_timeout)
 const CAMERA_SILENCE = 2000
