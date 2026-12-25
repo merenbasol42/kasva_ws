@@ -6,8 +6,8 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
 ## Nerede ne var (`src/`)
 
 - `kasva_control/kasva_control/`: `mission_runner.py` (görev yürütme), `missions.py` (depo ve görev
-  dosyaları), `localization.py` (AMCL ile SLAM arasında geçiş), `rack.py` (rafı bulma),
-  `line_follower.py` + `line_detection.py`, `obstacle_avoider.py` + `heading_planner.py`
+  dosyaları), `localization.py` (AMCL ile SLAM arasında geçiş), `exploration.py` (otomatik taramada
+  gidilecek yer), `rack.py` (rafı bulma), `line_follower.py` + `line_detection.py`, `obstacle_avoider.py` + `heading_planner.py`
 - `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
   `library.py` (depo düzenleme), `site_map.py` (harita, taranan harita)
 - `kasva_gateway/web/`: `style.css`, `lang/` (metinler), `js/app.js` (iskelet). `js/` altında üstteki
@@ -26,7 +26,7 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
 ```bash
 source install/setup.bash
 colcon build --symlink-install --packages-select <paket>
-python3 -m pytest -q src/kasva_control/test                    # 1 sn
+python3 -m pytest -q src/kasva_control/test                    # 1 dk
 .venv/bin/python -m pytest -q src/kasva_gateway/test           # 1 dk, tarayıcı testleri dahil
 ros2 launch kasva_bringup warehouse.launch.py headless:=true   # depo ve web arayüzü
 ```

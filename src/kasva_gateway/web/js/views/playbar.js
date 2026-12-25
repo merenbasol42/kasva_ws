@@ -6,18 +6,22 @@ import {
 } from '../core/store.js'
 import { h } from '../ui/dom.js'
 import { button, statusLine } from '../ui/widgets.js'
-import { cancelScanButton, saveScanButton } from './scan.js'
+import { cancelScanButton, exploreButton, saveScanButton } from './scan.js'
 
 export function playBar() {
   const { status } = state
   const mission = openMission()
   const paused = status.resume_step >= 0
+  // Sıradaki iş vurgulanır: önce taramak, bitince kaydetmek
+  const scanned = status.state === 'succeeded'
   return h('footer', { class: 'play' },
     statusLine(),
+    scanShown() && !running() && h('div', { key: 'explore', class: 'row' },
+      exploreButton(scanned ? 'large' : 'primary large')),
     // Çalışırken durdur düğmesi her zaman ekrandadır
-    h('div', { class: 'row' }, running()
+    h('div', { key: 'play', class: 'row' }, running()
       ? button(t('play.stop'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
-      : scanShown() ? [cancelScanButton('large'), saveScanButton('primary large')] : [
+      : scanShown() ? [cancelScanButton('large'), saveScanButton(scanned ? 'primary large' : 'large')] : [
           button(mission ? t('play.start_mission', { mission: mission.name }) : t('play.start'), () => start(mission.name), {
             key: 'start', icon: 'play_arrow', kind: paused ? 'large' : 'primary large',
             disabled: !canStart() || !mission?.ready,

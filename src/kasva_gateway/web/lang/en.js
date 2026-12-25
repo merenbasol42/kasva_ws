@@ -44,19 +44,26 @@ export default {
   'scan.title': 'New map',
   'scan.active': 'Scanning a map',
   'scan.waiting': 'Waiting for the first map',
+  'scan.explore': 'Auto scan',
+  'scan.explore_stop': 'Stop scanning',
+  'scan.explore_hint':
+    'Press “Auto scan” and the robot covers the area by itself, then stops. Stay with it: it cannot see obstacles lower than 13 cm or hanging in the air.',
+  'scan.exploring_hint':
+    'The robot is visiting the unseen places one by one. It continues even if you close this page. Stop it first to drive by hand or save the map.',
+  'scan.by_hand': 'Scanning by hand',
   'scan.guide_drive': 'Drive the robot slowly on the Teleoperation page. The map grows as you go.',
   'scan.guide_turn':
     'The lidar only sees ahead. Make a full turn on the spot in every room and at the end of aisles.',
   'scan.guide_racks':
-    'Keep movable racks out of the area, they are mapped like walls. The robot does not stop at obstacles by itself.',
+    'Keep movable racks out of the area, they are mapped like walls. When driven by hand the robot does not stop at obstacles by itself.',
   'scan.guide_save': 'When no grey area is left, press “Save map”.',
   'scan.save': 'Save map',
   'scan.save_hint':
     'The map becomes a new warehouse, scanning ends and the robot moves to it. Cover any missing area first.',
-  'scan.offer': 'No map files? Make a map by driving the robot:',
+  'scan.offer': 'No map files? Make a map with the robot:',
   'scan.start': 'Scan new map',
   'scan.start_text':
-    'The robot leaves its warehouse and starts an empty map. You drive it around by hand; missions cannot run meanwhile. If you cancel, the robot returns to the same warehouse.',
+    'The robot leaves its warehouse and starts an empty map. It covers the area by itself or you drive it by hand; missions cannot run meanwhile. If you cancel, the robot returns to the same warehouse.',
   'scan.start_racks':
     'Remove movable racks from the area first. Any left behind are drawn on the map like walls.',
   'scan.start_confirm': 'Start scanning',
@@ -176,6 +183,7 @@ export default {
   'error.too_late': 'The command reached the robot too late and was not applied. Try again',
   'error.runner_offline': 'The mission runner is not running',
   'error.no_reply': 'The robot did not respond',
+  'error.exploring': 'Auto scan is running, stop it first',
   'error.driving_during_mission': 'Manual driving is off while a mission runs, stop it first',
   'error.nothing_to_resume': 'There is no unfinished mission',
   'error.no_mission_running': 'No mission is running',
@@ -245,8 +253,16 @@ export default {
 
   // Görev yürütücünün durumu
   'runner.idle': 'Waiting for a mission',
-  'runner.scanning': 'Drive the robot by hand around the area',
+  'runner.scanning': 'Start the auto scan or drive the robot by hand',
   'runner.scan_starting': 'Switching to scanning',
+  'runner.exploring': 'The robot is covering the area by itself',
+  'runner.explored': 'Scan finished, you can save the map',
+  'runner.explored_in_range':
+    'Scan finished. Places farther than {range} m from the start were not visited; save the map or drive by hand',
+  'runner.explored_partly':
+    'Scan finished but some places could not be reached. Check the map; drive by hand or save it',
+  'runner.explore_stopped': 'Auto scan stopped, you can drive by hand',
+  'runner.explore_failed': 'Auto scan stopped: {reason}',
   'runner.site_opening': 'Switching to “{site}”',
   'runner.site_opened': 'Robot is in “{site}”, waiting for a mission',
   'runner.switch_failed': 'The map could not be changed, returned to the previous one: {reason}',
@@ -273,6 +289,9 @@ export default {
 
   // Görevi, asansörü ya da harita geçişini durduran nedenler
   'fault.goal_not_reached': 'Nav2 could not reach the goal',
+  'fault.places_not_reached':
+    '{count} places in a row could not be reached. Drive the robot to an open spot and start again',
+  'fault.no_scan_data': 'no lidar, position or map data',
   'fault.rack_not_found': 'the rack is not in its place',
   'fault.localization_failed': 'the map or localization could not be opened',
   'fault.localization_silent': 'localization did not reply',

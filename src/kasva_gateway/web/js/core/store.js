@@ -72,7 +72,7 @@ const receive = {
   },
   status(message) {
     // Görevi başka bir cihaz başlattıysa da adımları görünsün
-    if (message.state === 'running' && state.status?.state !== 'running')
+    if (message.state === 'running' && state.status?.state !== 'running' && message.mission)
       state.mission = message.mission
     const before = state.status
     state.status = message
@@ -155,6 +155,8 @@ export const selectedPoint = () => state.site?.points.find(p => p.name === state
 export const online = () => link.state === 'online'
 export const running = () => state.status?.state === 'running'
 export const scanning = () => !!state.status?.scanning
+// Taranan yeri robot kendisi mi geziyor
+export const exploring = () => scanning() && running()
 // Ekranda depo değil, taranan harita mı var
 export const scanShown = () => scanning() && !state.site
 // Robot, ekranda açık olan yerde mi
@@ -213,6 +215,7 @@ export async function createSite(form) {
 export const startScan = () => link.send('start_scan')
 export const saveScan = name => link.send('save_scan', { name })
 export const cancelScan = () => link.send('cancel_scan')
+export const explore = () => attempt(link.send('explore', { time: robotTime }))
 
 // Düzenlemeyi robota yazar. now: yanıtı beklemeden ekranda yapılacak değişiklik,
 // done: robotun verdiği adla yapılacaklar. Bekleyen düzenleme varken robottan gelen ara

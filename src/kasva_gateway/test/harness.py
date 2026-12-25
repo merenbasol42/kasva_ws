@@ -53,6 +53,7 @@ class FakeRunner(Node):
             lambda msg: self.driven.append((msg.linear.x, msg.angular.z)), 10)
         self.create_service(SetBool, 'manual/lift', self.on_lift)
         self.create_service(SetScanning, 'mission/scan', self.on_set_scanning)
+        self.create_service(Trigger, 'mission/explore', self.on_explore)
         self.scan_pub = self.create_publisher(LaserScan, 'scan', 1)
         self.camera_pub = self.create_publisher(
             CompressedImage, 'camera/image_raw/compressed', 1)
@@ -88,6 +89,12 @@ class FakeRunner(Node):
             self.report(site=request.site or 'depo')
         return response
 
+    def on_explore(self, _, response):
+        self.calls.append(('explore',))
+        response.success = self.accept
+        response.message = '' if self.accept else to_json(REFUSAL)
+        return response
+
     def see(self, *ranges):
         """Robotun önünden soluna doğru, 90 derece arayla uzaklıklar."""
         scan = LaserScan(angle_min=0.0, angle_increment=math.pi / 2,
@@ -105,9 +112,9 @@ class FakeRunner(Node):
         self.status_pub.publish(MissionStatus(
             **{'site': 'depo', 'step': -1, 'resume_step': -1, **fields}))
 
-    def scan(self, previous=''):
+    def scan(self, previous='', code='runner.scanning', **fields):
         """Harita taramaya geçer: robot hiçbir depoda değildir."""
-        self.report('runner.scanning', site='', scanning=True, previous_site=previous)
+        self.report(code, site='', scanning=True, previous_site=previous, **fields)
 
     def map(self, *rows, x=-1.0, y=-2.0):
         """SLAM'in haritası. İlk satır en küçük y'dir; -1 bilinmiyor, 0 boş, 100 dolu."""

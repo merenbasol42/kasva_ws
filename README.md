@@ -94,15 +94,17 @@ Elle sürüşte robot engel görünce kendisi durmaz. Bağlantı koparsa yarım 
 
 #### Yeni harita tarama
 
-Yeni bir alanın haritası robotu elle sürerek çıkarılır ve yeni depo olarak kaydedilir. Depo açıkken
-yapılır, launch yeniden başlatılmaz:
+Yeni bir alanın haritasını robot kendisi gezerek ya da siz sürerek çıkarır, harita yeni depo olarak
+kaydedilir. Depo açıkken yapılır, launch yeniden başlatılmaz:
 
 1. **Teleoperasyon** sayfasında ya da **Yeni depo** penceresinde **Yeni harita tara**'ya basın. Görev
    çalışıyorsa, asansör hareket ediyorsa ya da robot yüklüyse robot nedenini söyleyip başlatmaz.
-2. **Teleoperasyon** sayfasında robotu yavaşça sürün. Köşedeki haritada gri yerler henüz
-   görülmemiştir.
-3. Lidar yalnızca önü görür. Her odada ve koridor sonunda olduğunuz yerde bir tur dönün;
-   duvar diplerini ve rafların arkasını da gezin.
+2. **Otomatik tara**'ya basın. Robot olduğu yerde bir tur döner, sonra haritadaki görülmemiş yerlere
+   sırayla gider; gidecek yer kalmayınca durur ve bildirir. Sayfa kapansa da sürer, **Durdur** her an
+   durdurur.
+3. İsterseniz **Teleoperasyon** sayfasında elle sürün; otomatik taramadan önce, sonra ya da onu
+   durdurup. Köşedeki haritada gri yerler henüz görülmemiştir. Lidar yalnızca önü görür: her odada ve
+   koridor sonunda olduğunuz yerde bir tur dönün, duvar diplerini ve rafların arkasını da gezin.
 4. Bitince **Haritayı kaydet**'e basıp ad verin. Tarama biter, robot birkaç saniye içinde yeni depoya
    geçer; noktaları ve görevleri ekleyip çalıştırabilirsiniz. **Vazgeç** taranan haritayı siler ve
    önceki depoya döner.
@@ -115,6 +117,15 @@ ros2 launch kasva_bringup warehouse.launch.py scan:=true                    # de
 ros2 launch kasva_bringup warehouse.launch.py scan:=true world:=obstacles   # engelli alan
 ```
 
+- Otomatik taramada robotun başında durun. Lidar 13 cm yüksekliği tarar: ondan alçak ya da havada
+  asılı engelleri, camı ve merdiven boşluğunu görmez.
+- Otomatik tarama, taramanın başladığı yerden 15 metreden uzağa gitmez; böylece açık kapıdan çıkıp
+  uzaklaşmaz. Daha ötesi kaldıysa bitince söyler. Sınır `warehouse.yaml` içindeki `explore_range`
+  ayarıdır.
+- Robot 95 santimetreden dar geçitlere ve taşınabilir rafların altına kendiliğinden girmez, oraları
+  dışarıdan görebildiği kadar tarar. Gidemediği yeri atlar; art arda üç yere gidemezse durup
+  nedenini söyler.
+- Otomatik tarama sürerken elle sürüş ve asansör kapalıdır. Robot yüklüyken başlamaz.
 - Robot elle sürüşte engel görünce kendisi durmaz. Çarparsa harita kayabilir.
 - Alanda taşınabilir raf bulunmamalıdır, haritaya duvar gibi işlenir. Simülasyonda açık depodan
   taramaya geçince raflar sahnede kalır ve yeni deponun `simulation` bölümüne de yazılır; rafsız
@@ -122,7 +133,14 @@ ros2 launch kasva_bringup warehouse.launch.py scan:=true world:=obstacles   # en
 - Tarama sırasında görev başlatılamaz, asansör çalışır.
 - Taranan haritanın başlangıcı (0, 0) önceki deponunkiyle aynıdır, `scan:=true` ile robotun açıldığı
   yerdir. Kayıtlı depo açılırken robot orada ve aynı yöne bakıyor olmalıdır; simülasyonda hep öyledir.
-- Harita yavaş sürünce ve başlanan yere dönünce daha düzgün çıkar.
+- Elle sürerken harita, yavaş gidince ve başlanan yere dönünce daha düzgün çıkar.
+
+Arayüzsüz kullanım (robot taramadayken):
+
+```bash
+ros2 service call /mission/explore std_srvs/srv/Trigger    # otomatik taramayı başlatır
+ros2 service call /mission/stop std_srvs/srv/Trigger
+```
 
 #### Telefon, tablet ya da başka bilgisayardan kullanma
 
@@ -258,7 +276,7 @@ ros2 launch kasva_description display.launch.py
 |---|---|---|
 | `/cmd_vel` | `geometry_msgs/Twist` | robota |
 | `/lift/position` | `std_msgs/Float64` | robota, asansörün hedef yüksekliği (m) |
-| `/manual/cmd_vel` | `geometry_msgs/Twist` | `mission_runner`'a, elle sürüş; görev çalışırken uygulanmaz |
+| `/manual/cmd_vel` | `geometry_msgs/Twist` | `mission_runner`'a, elle sürüş; görev ya da otomatik tarama çalışırken uygulanmaz |
 | `/joint_states` | `sensor_msgs/JointState` | robottan, tekerler ve asansör |
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | robottan |
 | `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz, öndeki 180 derece |
@@ -341,7 +359,7 @@ Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirme
   başlatılan görev, robot oradan 1 metre uzaklaşmadıysa önce rafın altından geri çıkar.
 - Depoda raf hedefin yaklaşık 10 cm yakınına bırakılır; hata AMCL'nin konum hatasıdır.
   Robot rafın altından geri geri çıkar ve bu sırada arkasını görmez.
-- Elle taranan harita gerçeğine göre bir dereceye kadar yatık çıkabilir ve duvarlar birkaç santimetre
+- Taranan harita gerçeğine göre bir dereceye kadar yatık çıkabilir ve duvarlar birkaç santimetre
   kayabilir. Robot aynı haritada konumlandığı için görevler bundan etkilenmez.
 - `obstacle_avoid.launch.py` içinde konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
   `navigate.launch.py` bu kaymayı lidarla düzeltir.

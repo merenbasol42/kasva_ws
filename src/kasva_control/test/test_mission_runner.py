@@ -4,23 +4,30 @@ import json
 import math
 import os
 import time
+from types import SimpleNamespace
 
 os.environ['ROS_DOMAIN_ID'] = '95'    # açık bir simülasyona bağlanmasın
 
+from action_msgs.msg import GoalStatus  # noqa: E402
 from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist  # noqa: E402
-from kasva_control import localization  # noqa: E402
+from kasva_control import localization, mission_runner  # noqa: E402
 from kasva_control.mission_runner import MissionRunner  # noqa: E402
 from kasva_control.missions import Mission, Site, Step  # noqa: E402
 from kasva_interfaces.msg import MissionStatus  # noqa: E402
 from kasva_interfaces.srv import SetScanning, StartMission  # noqa: E402
 from nav2_msgs.srv import ClearEntireCostmap, ManageLifecycleNodes  # noqa: E402
+from nav_msgs.msg import OccupancyGrid  # noqa: E402
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from rcl_interfaces.msg import SetParametersResult  # noqa: E402
 from rcl_interfaces.srv import SetParameters  # noqa: E402
 import rclpy  # noqa: E402
 from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from rclpy.node import Node  # noqa: E402
-from std_srvs.srv import Empty, SetBool  # noqa: E402
+from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
+from rclpy.task import Future  # noqa: E402
+from std_srvs.srv import Empty, SetBool, Trigger  # noqa: E402
+from test_exploration import World  # noqa: E402
 from tf2_ros import TransformBroadcaster  # noqa: E402
 
 
@@ -126,6 +133,8 @@ class Switcher:
     def __init__(self, sites, *arguments):
         rclpy.init(args=['--ros-args', '-p', f'sites_dir:={sites}', *arguments])
         self.sites, self.runner, self.nav2 = sites, MissionRunner(), FakeNav2()
+        if self.runner.status.scanning:
+            self.nav2.child = 'scan_odom'
         self.runner.pose = (1.0, 0.0, 0.0)      # odom'da
         self.executor = SingleThreadedExecutor()
         self.executor.add_node(self.runner)
@@ -291,3 +300,264 @@ def test_robot_opened_for_scanning_has_no_site_to_return_to(sites):
         assert robot.runner.status.site == 'Yeni'
     finally:
         robot.close()
+
+
+class Navigator:
+    """Nav2'nin gitme eylemi: hedefe hemen varır, gidemez ya da yolda kalır."""
+
+    def __init__(self):
+        self.goals = []
+        self.active = None          # süren hedefin sonucu
+        self.failures = 0           # sıradaki bu kadar hedefe gidilemez
+        self.on_the_way = False     # True: hiç varmaz
+        self.arrived = lambda pose: None
+
+    def server_is_ready(self):
+        return True
+
+    def send_goal_async(self, goal):
+        pose = goal.pose.pose
+        self.goals.append((pose.position.x, pose.position.y,
+                           2 * math.atan2(pose.orientation.z, pose.orientation.w)))
+        self.active = Future()
+        if self.failures:
+            self.failures -= 1
+            self.active.set_result(SimpleNamespace(status=GoalStatus.STATUS_ABORTED))
+        elif not self.on_the_way:
+            self.arrived(self.goals[-1])
+            self.active.set_result(SimpleNamespace(status=GoalStatus.STATUS_SUCCEEDED))
+        handle = Future()
+        handle.set_result(SimpleNamespace(
+            accepted=True, get_result_async=lambda: self.active,
+            cancel_goal_async=lambda: setattr(self, 'active', None)))
+        return handle
+
+
+PERIOD = 0.05       # s, robotun ölçümleri
+
+
+class Scan:
+    """Duvarları bilinen bir yeri tarayan robot (test_exploration.World); yalnızca önünü görür."""
+
+    def __init__(self, sites, world, start, monkeypatch):
+        monkeypatch.setattr(mission_runner, 'SCAN_TURN', 6.0)
+        self.robot = Switcher(sites, '-p', 'scanning:=true', '-p', 'explore_range:=20.0')
+        self.runner, self.world, self.pose = self.robot.runner, world, start
+        # SLAM'in haritası ile odom aynıdır
+        self.robot.nav2.frame = (0.0, 0.0, 0.0)
+        self.seeing, self.turn = True, 0.0
+        self.runner.lift = 0.0
+        self.runner.points = np.array([[2.0, 0.0]])
+        self.runner.scan_start = start[:2]
+        self.runner.drive = lambda speed, turn: setattr(self, 'turn', turn)
+        self.nav = self.runner.navigator = Navigator()
+        self.nav.arrived = lambda pose: setattr(self, 'pose', pose)
+        self.map_pub = self.robot.nav2.create_publisher(
+            OccupancyGrid, 'map',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.robot.nav2.create_timer(PERIOD, self.sense)
+        self.robot.nav2.create_timer(4 * PERIOD, self.draw)
+        self.sense()
+        self.until(lambda: self.runner.lookup('map', 'odom') == (0.0, 0.0, 0.0))
+
+    def sense(self):
+        self.pose = (*self.pose[:2], self.pose[2] + self.turn * PERIOD)
+        if self.seeing:
+            self.world.look(self.pose)
+            self.runner.pose = self.pose
+            self.runner.odom_time = self.runner.scan_time = self.runner.get_clock().now()
+
+    def draw(self):
+        if self.seeing:
+            grid = OccupancyGrid(data=self.world.cells.ravel().tolist())
+            grid.info.resolution = 0.05
+            grid.info.height, grid.info.width = self.world.cells.shape
+            self.map_pub.publish(grid)
+
+    def until(self, condition):
+        self.robot.until(condition)
+
+    def start(self):
+        """Reddedilirse nedenini verir."""
+        response = self.runner.on_explore(Trigger.Request(), Trigger.Response())
+        return '' if response.success else json.loads(response.message)['code']
+
+    def finish(self):
+        self.until(lambda: self.runner.mission is None)
+        return self.runner.status.state, self.robot.told()
+
+
+@pytest.fixture
+def scan(sites, monkeypatch):
+    world = World(8, 5)
+    world.box(4, 0, 4.1, 3.5)       # iki bölüm, aralarında geçit
+    scan = Scan(sites, world, (1.5, 1.0, 0.0), monkeypatch)
+    yield scan
+    scan.robot.close()
+
+
+def test_robot_explores_by_itself_until_nothing_is_left(scan):
+    assert scan.start() == ''
+    status = scan.runner.status
+    assert (status.state, status.scanning, status.step) == (MissionStatus.RUNNING, True, -1)
+    assert scan.finish() == (MissionStatus.SUCCEEDED, 'runner.explored')
+    assert scan.world.known(0, 0, 8, 5) > 0.98
+    assert scan.nav.goals and scan.turn == 0.0
+    assert scan.runner.status.resume_step == -1
+    # Bitince elle sürülebilir, yeniden başlatılabilir
+    assert scan.start() == ''
+    assert scan.finish() == (MissionStatus.SUCCEEDED, 'runner.explored')
+
+
+def test_exploring_stays_in_range_and_says_so(scan):
+    scan.runner.explore_range = 3.0
+    scan.start()
+    assert scan.finish() == (MissionStatus.SUCCEEDED, 'runner.explored_in_range')
+    assert json.loads(scan.runner.status.message)['values'] == {'range': 3.0}
+    assert all(math.dist(goal[:2], (1.5, 1.0)) <= 3.0 for goal in scan.nav.goals)
+
+
+def test_exploring_is_refused_when_the_robot_is_busy(scan):
+    runner = scan.runner
+    runner.set_loaded(True)
+    assert scan.start() == 'error.scanning_loaded'
+    runner.set_loaded(False)
+    runner.lift = None
+    assert scan.start() == 'error.no_lift_data'
+    runner.lift = 0.0
+    runner.manual_lift = iter(())
+    assert scan.start() == 'error.lift_moving'
+    runner.manual_lift = None
+    runner.status.scanning = False
+    assert scan.start() == 'error.not_scanning'
+    runner.status.scanning = True
+    runner.switching = iter([None])
+    assert scan.start() == 'error.switching'
+    runner.switching = None
+
+    # Kendisi sürerken elle sürülmez, asansör çalışmaz, ikinci kez başlamaz
+    assert scan.start() == ''
+    assert scan.start() == 'error.exploring'
+    response = runner.on_manual_lift(SetBool.Request(data=True), SetBool.Response())
+    assert json.loads(response.message)['code'] == 'error.exploring'
+    command = Twist()
+    command.linear.x = 0.3
+    runner.on_manual_drive(command)
+    assert runner.manual_time is None
+
+
+def test_exploring_is_stopped_and_continued_by_hand(scan):
+    runner = scan.runner
+    scan.nav.on_the_way = True
+    scan.start()
+    scan.until(lambda: scan.nav.active)
+    assert runner.on_stop(Trigger.Request(), Trigger.Response()).success
+    assert scan.nav.active is None      # Nav2'nin hedefi iptal edildi
+    assert (runner.status.state, scan.robot.told()) == (
+        MissionStatus.STOPPED, 'runner.explore_stopped')
+    command = Twist()
+    command.linear.x = 0.3
+    runner.on_manual_drive(command)
+    assert runner.manual_time is not None
+    scan.nav.on_the_way = False
+    assert scan.start() == '' and runner.manual_time is None
+    assert scan.finish() == (MissionStatus.SUCCEEDED, 'runner.explored')
+
+
+def test_unreachable_places_are_skipped_and_reported(scan):
+    for y in (2.0, 3.5):
+        scan.world.box(2.2, y, 2.8, y + 0.5)    # arkaları ayrı ayrı görülecek
+    scan.world.cells[:] = -1
+    scan.nav.failures = 3
+    scan.start()
+    assert scan.finish() == (MissionStatus.FAILED, 'runner.explore_failed')
+    reason = json.loads(scan.runner.status.message)['values']['reason']
+    assert reason == {'code': 'fault.places_not_reached', 'values': {'count': 3}}
+    assert len(set(scan.nav.goals)) == 3    # aynı yere yeniden gidilmez
+
+    # Biri olmazsa ötekilerle sürer, sonunda söyler
+    scan.nav.failures = 1
+    scan.start()
+    assert scan.finish() == (MissionStatus.SUCCEEDED, 'runner.explored_partly')
+
+
+def test_robot_stops_when_its_eyes_close(scan, monkeypatch):
+    scan.nav.on_the_way = True
+    scan.start()
+    scan.until(lambda: scan.nav.active)
+    scan.seeing = False             # lidar, odometri ve harita kesildi
+    scan.until(lambda: scan.nav.active is None)
+    assert scan.runner.mission is not None      # veri gelirse sürer
+    scan.seeing = True
+    scan.until(lambda: scan.nav.active)
+    monkeypatch.setattr(mission_runner, 'SCAN_PATIENCE', 0.5)
+    scan.seeing = False
+    assert scan.finish() == (MissionStatus.FAILED, 'runner.explore_failed')
+    assert scan.nav.active is None
+    reason = json.loads(scan.runner.status.message)['values']['reason']
+    assert reason['code'] == 'fault.no_scan_data'
+
+
+def test_lost_position_does_not_cost_a_place(scan):
+    # Konum kesilince Nav2 hedefi kendisi bırakır; o yer gidilemez sayılmaz
+    scan.nav.on_the_way = True
+    scan.start()
+    for _ in range(2):
+        scan.until(lambda: scan.nav.active and not scan.nav.active.done())
+        scan.seeing = False
+        scan.nav.active.set_result(SimpleNamespace(status=GoalStatus.STATUS_ABORTED))
+        scan.until(scan.runner.is_blind)
+        # Kesinti, robotun onu kendi döngüsünde görmesine yetecek kadar sürsün
+        end = time.monotonic() + 4 * PERIOD
+        scan.until(lambda: time.monotonic() > end)
+        scan.seeing = True
+    scan.until(lambda: len(scan.nav.goals) == 3)
+    assert len({goal[:2] for goal in scan.nav.goals}) == 1
+    scan.nav.active.set_result(SimpleNamespace(status=GoalStatus.STATUS_SUCCEEDED))
+    scan.nav.on_the_way = False
+    assert scan.finish() == (MissionStatus.SUCCEEDED, 'runner.explored')
+
+
+def test_robot_does_not_spin_next_to_an_obstacle(scan):
+    scan.runner.points = np.array([[0.3, 0.3]])
+    scan.nav.on_the_way = True
+    scan.start()
+    scan.until(lambda: scan.nav.active)
+    assert scan.pose == (1.5, 1.0, 0.0)
+
+
+@pytest.mark.parametrize('name', ['Yeni', ''])
+def test_finishing_the_scan_stops_the_robot_first(scan, name):
+    scan.runner.status.previous_site = 'depo'
+    scan.nav.on_the_way = True
+    scan.start()
+    scan.until(lambda: scan.nav.active)
+    assert scan.robot.ask(False, 'yok') != ''       # reddedilirse tarama sürer
+    assert scan.runner.mission is not None
+    assert scan.robot.ask(False, name) == ''
+    assert scan.runner.mission is None and scan.nav.active is None
+    scan.until(lambda: scan.runner.switching is None)
+    assert scan.runner.status.site == (name or 'depo')
+    assert scan.runner.status.state == MissionStatus.IDLE
+
+
+def test_routes_keep_out_of_racks_while_exploring(scan):
+    runner, shapes = scan.runner, {}
+    for name in runner.footprint_pubs:
+        runner.footprint_pubs[name] = SimpleNamespace(publish=lambda msg, name=name: shapes.update(
+            {name: min(math.hypot(p.x, p.y) for p in msg.points)}))
+    runner.publish_footprint()
+    usual = dict(shapes)
+    scan.nav.on_the_way = True
+    scan.start()
+    scan.until(lambda: scan.nav.active)
+    # Rota rafın ayaklarının arasına (yarısı 0.355 m) sığmaz, denetleyicinin ölçüsü değişmez
+    assert shapes == {'local': usual['local'], 'global': pytest.approx(0.4)}
+    runner.on_stop(Trigger.Request(), Trigger.Response())
+    assert shapes == usual
+
+    # Duvarın dibinden kendi ölçüsüyle çıkar
+    scan.pose = (0.45, 1.0, 0.0)
+    scan.start()
+    scan.until(lambda: scan.nav.active)
+    assert shapes == usual

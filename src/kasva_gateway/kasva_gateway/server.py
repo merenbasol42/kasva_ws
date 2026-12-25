@@ -273,7 +273,8 @@ class Gateway:
         if not self.status['connected']:
             raise SiteError('error.runner_offline')
         if self.status['state'] == 'running':
-            raise SiteError('error.driving_during_mission')
+            raise SiteError('error.exploring' if self.status['scanning']
+                            else 'error.driving_during_mission')
 
     async def run(self, client, command):
         """Komutu uygular, sonucunu verir. Kullanıcıya gösterilecek hata SiteError'dır."""
@@ -289,6 +290,10 @@ class Gateway:
         elif op == 'start_scan':
             async with self.robot_lock:
                 await self.link.set_scanning(True)
+        elif op == 'explore':
+            self.check_age(command, MAX_AGE)
+            async with self.robot_lock:
+                await self.link.explore()
         elif op == 'save_scan':
             async with self.robot_lock:
                 name = self.save_scan(text(command, 'name'))

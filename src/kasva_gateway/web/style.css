@@ -160,6 +160,7 @@ nav { display: none; }
 .heading { padding: 14px 16px 8px; }
 .heading h2 { flex: 1; }
 .panel > .hint { padding: 0 16px 12px; }
+.panel > h3 { padding: 4px 16px 8px; font-size: 14px; }
 .missions { list-style: none; padding: 0 8px 8px; }
 .mission { display: flex; align-items: center; gap: 6px; padding-right: 8px; border-radius: 6px; }
 .mission.open { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }

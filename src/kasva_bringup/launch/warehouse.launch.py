@@ -130,7 +130,7 @@ def generate_launch_description():
         DeclareLaunchArgument('site', default_value='depo', description='Açılacak depo'),
         DeclareLaunchArgument(
             'scan', default_value='false', choices=['true', 'false'],
-            description='Depo açmak yerine yeni bir haritayı elle sürerek tara'),
+            description='Depo açmak yerine yeni bir harita tara'),
         DeclareLaunchArgument(
             'world', default_value='',
             description='Gazebo dünyası; boşsa deponun site.yaml dosyasındaki, taramada '

@@ -49,6 +49,7 @@ class RosLink(Node):
         self.start_client = self.create_client(StartMission, 'mission/start')
         self.stop_client = self.create_client(Trigger, 'mission/stop')
         self.scan_client = self.create_client(SetScanning, 'mission/scan')
+        self.explore_client = self.create_client(Trigger, 'mission/explore')
         self.lift_client = self.create_client(SetBool, 'manual/lift')
         self.drive_pub = self.create_publisher(Twist, 'manual/cmd_vel', 1)
         self.sensors = {}           # izlenen algılayıcı -> aboneliği
@@ -144,6 +145,10 @@ class RosLink(Node):
     async def set_scanning(self, scan, site=''):
         """Taramayı başlatır ya da bitirir; site boşsa taramadan önceki depoya dönülür."""
         await self.call(self.scan_client, SetScanning.Request(scan=scan, site=site))
+
+    async def explore(self):
+        """Taranan haritayı robot kendisi gezsin. stop ile durdurulur."""
+        await self.call(self.explore_client, Trigger.Request())
 
     async def call(self, client, request):
         """Yanıtı bekler; robot kabul etmezse SiteError verir."""

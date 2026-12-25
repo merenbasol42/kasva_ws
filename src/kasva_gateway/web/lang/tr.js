@@ -44,19 +44,26 @@ export default {
   'scan.title': 'Yeni harita',
   'scan.active': 'Harita taranıyor',
   'scan.waiting': 'İlk harita bekleniyor',
+  'scan.explore': 'Otomatik tara',
+  'scan.explore_stop': 'Taramayı durdur',
+  'scan.explore_hint':
+    '“Otomatik tara”ya basınca robot alanı kendisi gezer ve bitince durur. Başında durun: 13 cm’den alçak ya da havada asılı engelleri görmez.',
+  'scan.exploring_hint':
+    'Robot görülmemiş yerleri sırayla geziyor. Sayfayı kapatsanız da sürer. Elle sürmek ya da haritayı kaydetmek için önce durdurun.',
+  'scan.by_hand': 'Elle tarama',
   'scan.guide_drive': 'Teleoperasyon sayfasında robotu yavaşça sürün. Harita gezdikçe büyür.',
   'scan.guide_turn':
     'Lidar yalnızca önü görür. Her odada ve koridorun sonunda olduğunuz yerde bir tur dönün.',
   'scan.guide_racks':
-    'Taşınabilir raflar alanda olmasın, haritaya duvar gibi işlenir. Robot engelde kendisi durmaz.',
+    'Taşınabilir raflar alanda olmasın, haritaya duvar gibi işlenir. Elle sürerken robot engelde kendisi durmaz.',
   'scan.guide_save': 'Gri kalan yer bitince “Haritayı kaydet”e basın.',
   'scan.save': 'Haritayı kaydet',
   'scan.save_hint':
     'Harita yeni bir depo olur, tarama biter ve robot o depoya geçer. Eksik yer kaldıysa önce orayı gezin.',
-  'scan.offer': 'Harita dosyanız yoksa robotu sürerek çıkarın:',
+  'scan.offer': 'Harita dosyanız yoksa robotla çıkarın:',
   'scan.start': 'Yeni harita tara',
   'scan.start_text':
-    'Robot bulunduğu depodan çıkar ve boş bir harita başlar. Alanı robotu elle sürerek gezersiniz; bu sırada görev çalışmaz. Vazgeçerseniz aynı depoya dönülür.',
+    'Robot bulunduğu depodan çıkar ve boş bir harita başlar. Alanı robot kendisi gezer ya da siz sürersiniz; bu sırada görev çalışmaz. Vazgeçerseniz aynı depoya dönülür.',
   'scan.start_racks':
     'Alandaki taşınabilir rafları önce kaldırın. Kalanlar haritaya duvar gibi işlenir.',
   'scan.start_confirm': 'Taramaya başla',
@@ -175,6 +182,7 @@ export default {
   'error.too_late': 'Komut robota geç ulaştı, uygulanmadı. Yeniden deneyin',
   'error.runner_offline': 'Görev yürütücü çalışmıyor',
   'error.no_reply': 'Robot yanıt vermedi',
+  'error.exploring': 'Otomatik tarama sürüyor, önce durdurun',
   'error.driving_during_mission': 'Görev çalışırken elle sürülemez, önce durdurun',
   'error.nothing_to_resume': 'Yarıda kalan görev yok',
   'error.no_mission_running': 'Çalışan görev yok',
@@ -242,8 +250,16 @@ export default {
 
   // Görev yürütücünün durumu
   'runner.idle': 'Görev bekleniyor',
-  'runner.scanning': 'Robotu elle sürerek alanı gezin',
+  'runner.scanning': 'Otomatik taramayı başlatın ya da robotu elle sürün',
   'runner.scan_starting': 'Taramaya geçiliyor',
+  'runner.exploring': 'Robot alanı kendisi geziyor',
+  'runner.explored': 'Tarama bitti, haritayı kaydedebilirsiniz',
+  'runner.explored_in_range':
+    'Tarama bitti. Başlangıçtan {range} m’den uzağı gezilmedi; haritayı kaydedebilir ya da elle sürebilirsiniz',
+  'runner.explored_partly':
+    'Tarama bitti ama bazı yerlere gidilemedi. Haritaya bakın; elle sürebilir ya da kaydedebilirsiniz',
+  'runner.explore_stopped': 'Otomatik tarama durduruldu, elle sürebilirsiniz',
+  'runner.explore_failed': 'Otomatik tarama durdu: {reason}',
   'runner.site_opening': '“{site}” deposuna geçiliyor',
   'runner.site_opened': 'Robot “{site}” deposunda, görev bekleniyor',
   'runner.switch_failed': 'Harita değiştirilemedi, önceki haline dönüldü: {reason}',
@@ -270,6 +286,9 @@ export default {
 
   // Görevi, asansörü ya da harita geçişini durduran nedenler
   'fault.goal_not_reached': 'Nav2 hedefe ulaşamadı',
+  'fault.places_not_reached':
+    'art arda {count} yere gidilemedi. Robotu elle açık bir yere sürüp yeniden başlatın',
+  'fault.no_scan_data': 'lidar, konum ya da harita verisi gelmiyor',
   'fault.rack_not_found': 'raf yerinde görünmüyor',
   'fault.localization_failed': 'harita ya da konumlama açılamadı',
   'fault.localization_silent': 'konumlama yanıt vermedi',

@@ -36,6 +36,7 @@ girmeyen bağlantı kapatılır. Bir adresten dakikada en çok 5 yanlış PIN de
 | `login` | `pin` | `{"protocol": 2}` |
 | `open_site` | `site`; boş metin robotun bulunduğu yeri açar | |
 | `start_scan` | | |
+| `explore` | `time` | |
 | `save_scan` | `name` | yeni deponun adı |
 | `cancel_scan` | | |
 | `add_point` | `x`, `y`, `yaw`, `name` (isteğe bağlı) | noktanın adı |
@@ -70,7 +71,7 @@ ettirmesin. `stop` her zaman uygulanır.
 
 ### Elle kontrol
 
-`drive` ve `lift` görev çalışırken reddedilir. `drive` sürüş boyunca saniyede 10 kez yinelenmeli,
+`drive` ve `lift` görev ya da otomatik tarama çalışırken reddedilir. `drive` sürüş boyunca saniyede 10 kez yinelenmeli,
 bırakılınca `speed` ve `turn` 0 gönderilmelidir. Komut yarım saniye kesilirse robot kendisi durur.
 Hız, robotun sınırını (`warehouse.yaml`) aşamaz. `time` burada en çok 1,5 saniye eski olabilir;
 durduran `drive` için hiç bakılmaz. Asansör hareket ederken sürüş komutları uygulanmaz.
@@ -78,7 +79,7 @@ durduran `drive` için hiç bakılmaz. Asansör hareket ederken sürüş komutla
 ### Harita tarama
 
 `status` içindeki `scanning` true ise robot yeni bir haritayı taramaktadır: hiçbir depoda değildir
-(`site` ve `robot_site` boştur), elle sürülür, görev başlatmaz (`error.scanning`). Bu değer bağlantı
+(`site` ve `robot_site` boştur), elle sürülür ya da alanı kendisi gezer, görev başlatmaz (`error.scanning`). Bu değer bağlantı
 sürerken de değişebilir. Değişince cihaz `open_site` komutunu boş `site` ile göndererek robotun yeni
 yerine geçmelidir; tarama başladıysa taranan harita, bittiyse robotun deposu açılır.
 
@@ -93,7 +94,15 @@ da robot yüklüyken reddedilir. `save_scan` haritayı o anki haliyle yeni depo 
 geçirir. `cancel_scan` haritayı siler, robot `previous_site` deposuna döner; `previous_site` boşsa
 (robot taramayla açılmıştır) reddedilir.
 
-Üçünde de olumlu yanıt geçişin başladığını bildirir. Geçiş birkaç saniye sürer, bu sırada robotu
+`explore` otomatik taramayı başlatır: robot görülmemiş yerlere kendisi gider. Yalnızca taramada ve
+robot boştayken kabul edilir; robot yüklüyken reddedilir. Sürerken `scanning` true, `state` `running`,
+`mission` boş, `step` -1 olur ve `path` gelir. `drive`, `lift` ve ikinci `explore` bu sırada
+`error.exploring` ile reddedilir; `stop` durdurur, sonra elle sürülebilir ya da yeniden
+başlatılabilir. `save_scan` ve `cancel_scan` önce robotu durdurur. Kendiliğinden bitince `state`
+`succeeded` olur ve `message` gezilmeyen yer kalıp kalmadığını söyler; harita kaydedilmez, tarama
+sürer. Sürdürülemezse `state` `failed`, `message` nedenidir.
+
+`start_scan`, `save_scan` ve `cancel_scan` için olumlu yanıt geçişin başladığını bildirir. Geçiş birkaç saniye sürer, bu sırada robotu
 hareket ettiren komutlar uygulanmaz (`error.switching`). Bitince `scanning` değişir. Geçiş
 başarısız olursa robot önceki yerine döner, `state` `failed` ve `message` nedeni olur; `save_scan`
 ile oluşan depo yine de kalır.
@@ -135,4 +144,4 @@ görev başlatılamaz. Adımlarda `action`, `point`, `seconds` yanında denetimi
 
 `robot` iletisi hareket varken saniyede 10 kez, robot dursa da en az saniyede bir gelir. Üç
 saniye hiçbir ileti gelmezse cihaz bağlantıyı kopmuş saymalı, bunu göstermeli ve yeniden
-bağlanmalıdır. Kopma görevi durdurmaz.
+bağlanmalıdır. Kopma görevi ve otomatik taramayı durdurmaz.

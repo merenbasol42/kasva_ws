@@ -7,7 +7,7 @@ from geometry_msgs.msg import Point32, Polygon, PoseStamped, Twist
 from kasva_interfaces.msg import MissionStatus
 from kasva_interfaces.srv import SetScanning, StartMission
 from nav2_msgs.action import NavigateToPose
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -18,7 +18,8 @@ from std_msgs.msg import Float64
 from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from .heading_planner import inverse_transform, scan_to_points, transform
+from .exploration import Explorer, Grid
+from .heading_planner import inverse_transform, scan_to_points, transform, wrap
 from .localization import Localization, LocalizationError
 from .messages import CodedError, describe, message, to_json
 from .missions import check, Site, SiteError
@@ -26,6 +27,14 @@ from .node_runner import run
 from .rack import compose, fit_rack, is_blocked, LEG_RADIUS, line_command, push_back
 
 CLEAR_OF_RACK = 1.0     # m, robotla rafın merkezleri bu kadar uzaksa birbirine değmezler
+# Otomatik tarama
+TURN_MARGIN = 0.06      # m, yerinde dönerken engelle robot arasında kalan pay
+# Nav2'nin rotası engelden en az bu kadar uzak geçer. Rafın altında ayaklara en çok 0.35 m
+# kalır, robot kısa yol diye oraya girmez
+ROUTE_RADIUS = 0.4      # m
+SCAN_TURN = 0.7         # rad/s, başta çevreye bakarken
+MAP_TIMEOUT = 5.0       # s, SLAM haritayı saniyede bir yayınlar
+SCAN_PATIENCE = 10.0    # s, kesilen veri bu sürede gelmezse tarama durur
 
 
 class MissionError(CodedError):
@@ -46,8 +55,9 @@ class MissionRunner(Node):
     Görev çalışmıyorken elle verilen sürüş ve asansör komutlarını da uygular. Robotu tek
     düğüm sürdüğü için elle kontrol ile görev birbirine karışmaz.
 
-    Yeni bir harita taranırken (status.scanning) robot yalnızca elle sürülür. Taramaya geçişi ve
-    depoya dönüşü de bu düğüm yönetir: görev çalışırken harita değişmemelidir.
+    Yeni bir harita taranırken (status.scanning) görev yerine otomatik tarama çalışır; o da bir
+    üreteçtir ve durdurulup yerine elle sürülebilir. Taramaya geçişi ve depoya dönüşü de bu düğüm
+    yönetir: görev çalışırken harita değişmemelidir.
     """
 
     def __init__(self):
@@ -65,8 +75,11 @@ class MissionRunner(Node):
         self.manual_speed = self.declare_parameter('manual_speed', 0.5).value
         self.manual_turn = self.declare_parameter('manual_turn', 1.0).value
         self.manual_timeout = self.declare_parameter('manual_timeout', 0.5).value
+        self.explore_range = self.declare_parameter('explore_range', 15.0).value
         self.footprint = self.declare_footprint('footprint')
         self.loaded_footprint = self.declare_footprint('loaded_footprint')
+        # Yüksüz robotun yerinde dönmek için istediği yer
+        self.turn_radius = max(math.hypot(x, y) for x, y in self.footprint) + TURN_MARGIN
 
         self.loaded = False
         self.dock = None            # altına girilen rafın yeri (odom), çıkınca None
@@ -79,10 +92,14 @@ class MissionRunner(Node):
         self.goal_handle = None     # süren Nav2 hedefi
         self.sending = None         # yanıtı beklenen Nav2 hedefi
         self.lift_checked = False
-        self.mission = None         # çalışan görevin üreteci
+        self.mission = None         # çalışan görevin ya da otomatik taramanın üreteci
         self.manual_time = None     # son elle sürüş komutu; robot duruyorsa None
         self.manual_lift = None     # elle başlatılan asansör hareketinin üreteci
         self.switching = None       # depo ile tarama arasındaki geçişin üreteci
+        self.grid = None            # taranan harita
+        self.grid_time = None
+        self.wide = False           # rota, robot ROUTE_RADIUS yarıçaplıymış gibi mi çizilsin
+        self.scan_start = (0.0, 0.0)    # taramanın başladığı yer; scan:=true ile haritanın başı
         self.steps = []
         self.looping = False
         self.message = message('runner.scanning' if scanning else 'runner.idle')
@@ -95,19 +112,20 @@ class MissionRunner(Node):
         self.navigator = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
         self.lift_pub = self.create_publisher(Float64, 'lift/position', 10)
-        self.footprint_pubs = [
-            self.create_publisher(Polygon, f'{name}_costmap/footprint', 10)
-            for name in ('local', 'global')]
+        self.footprint_pubs = {
+            name: self.create_publisher(Polygon, f'{name}_costmap/footprint', 10)
+            for name in ('local', 'global')}
         self.create_subscription(
             LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(JointState, 'joint_states', self.on_joints, 10)
-        self.status_pub = self.create_publisher(
-            MissionStatus, 'mission/status',
-            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(OccupancyGrid, 'map', self.on_map, latched)
+        self.status_pub = self.create_publisher(MissionStatus, 'mission/status', latched)
         self.create_service(StartMission, 'mission/start', self.on_start)
         self.create_service(Trigger, 'mission/stop', self.on_stop)
         self.create_service(SetScanning, 'mission/scan', self.on_set_scanning)
+        self.create_service(Trigger, 'mission/explore', self.on_explore)
         self.create_subscription(Twist, 'manual/cmd_vel', self.on_manual_drive, 1)
         self.create_service(SetBool, 'manual/lift', self.on_manual_lift)
         self.publish_status()
@@ -153,6 +171,15 @@ class MissionRunner(Node):
                 if self.lift > self.lift_height / 2:
                     self.set_loaded(True)
 
+    def on_map(self, msg):
+        # Depodayken /map deponun kendi haritasıdır
+        if self.status.scanning and msg.data:
+            info = msg.info
+            self.grid = Grid.read(
+                np.array(msg.data, dtype=np.int8).reshape(info.height, info.width),
+                info.resolution, info.origin.position.x, info.origin.position.y)
+            self.grid_time = self.get_clock().now()
+
     def lookup(self, target, source):
         try:
             tf = self.tf_buffer.lookup_transform(target, source, Time()).transform
@@ -181,17 +208,15 @@ class MissionRunner(Node):
     def on_stop(self, _, response):
         response.success = self.mission is not None
         if response.success:
-            self.end(MissionStatus.STOPPED, message('runner.stopped'))
+            self.end(MissionStatus.STOPPED, message(
+                'runner.explore_stopped' if self.status.scanning else 'runner.stopped'))
         else:
             response.message = to_json(message('error.no_mission_running'))
         return response
 
     def start(self, name, first, loop):
         """Görevi dosyadan okuyup başlatır. Sonraki düzenlemeler çalışanı etkilemez."""
-        if self.mission is not None:
-            raise SiteError('error.mission_running', mission=self.status.mission)
-        if self.manual_lift is not None:
-            raise SiteError('error.lift_moving')
+        self.check_free()
         site = Site(self.sites_dir, self.site_name)
         mission = site.load_mission(name)
         loop = loop or mission.loop
@@ -209,14 +234,24 @@ class MissionRunner(Node):
         self.mission = self.run_mission(site.points, first, loop)
         self.report(message('runner.starting'), MissionStatus.RUNNING)
 
+    def check_free(self):
+        """Robot başka bir iş yapıyorsa nedenini söyleyip yeni işi reddeder."""
+        if self.mission is not None:
+            if self.status.scanning:
+                raise SiteError('error.exploring')
+            raise SiteError('error.mission_running', mission=self.status.mission)
+        if self.manual_lift is not None:
+            raise SiteError('error.lift_moving')
+
     def end(self, state, content):
-        """Görevi bitirir; yarıda kaldıysa nereden devam edileceğini saklar."""
+        """Görevi ya da otomatik taramayı bitirir; kalan görevin süreceği adımı saklar."""
         self.stop()
         if self.mission is not None:
             self.mission.close()
             self.mission = None
+            self.widen(False)
         step = self.status.step
-        if state == MissionStatus.SUCCEEDED:
+        if state == MissionStatus.SUCCEEDED or self.status.scanning:
             self.status.resume_step = -1
         else:
             # Raf alındıktan ya da bırakıldıktan sonra kesildiyse o adım bitmiştir
@@ -249,17 +284,18 @@ class MissionRunner(Node):
             self.drive(0.0, 0.0)
 
     def on_manual_lift(self, request, response):
-        if self.mission is not None:
-            response.message = to_json(
-                message('error.mission_running', mission=self.status.mission))
-        elif self.switching is not None:
-            response.message = to_json(message('error.switching'))
-        elif self.lift is None:
-            response.message = to_json(message('error.no_lift_data'))
-        else:
+        try:
+            if self.switching is not None:
+                raise SiteError('error.switching')
+            if self.lift is None:
+                raise SiteError('error.no_lift_data')
+            if self.manual_lift is None:    # hareket ederken yön değiştirilebilir
+                self.check_free()
             self.stop_manual_drive()
             self.manual_lift = self.lift_by_hand(request.data)
             response.success = True
+        except SiteError as error:
+            response.message = to_json(error.message)
         return response
 
     def lift_by_hand(self, up):
@@ -299,6 +335,8 @@ class MissionRunner(Node):
             frame = self.lookup('map', 'odom')
             if frame is None or self.pose is None:
                 raise SiteError('error.no_position')
+            if self.mission is not None:
+                self.end(MissionStatus.STOPPED, message('runner.explore_stopped'))
             self.switching = self.switch(target, previous, frame)
             self.stop_manual_drive()
             response.success = True
@@ -310,10 +348,7 @@ class MissionRunner(Node):
         """Depodan taramaya geçilebilir mi. Nereye geçileceğini ve olmazsa döneceği yeri verir."""
         if self.status.scanning:
             raise SiteError('error.already_scanning')
-        if self.mission is not None:
-            raise SiteError('error.mission_running', mission=self.status.mission)
-        if self.manual_lift is not None:
-            raise SiteError('error.lift_moving')
+        self.check_free()
         if self.loaded:
             raise SiteError('error.scanning_loaded')
         return None, Site(self.sites_dir, self.site_name)
@@ -354,10 +389,125 @@ class MissionRunner(Node):
     def enter(self, site, content, state=MissionStatus.IDLE, previous=None):
         """Robotun yeni yerini bildirir."""
         self.site_name = site.name if site else ''
+        self.grid = self.grid_time = None
+        if site is None and self.lookup('map', 'odom'):
+            self.scan_start = self.place()[:2]
         self.status = MissionStatus(
             site=self.site_name, step=-1, resume_step=-1, scanning=site is None,
             previous_site=previous.name if previous and not site else '')
         self.report(content, state)
+
+    # Otomatik tarama
+
+    def on_explore(self, _, response):
+        try:
+            if self.switching is not None:
+                raise SiteError('error.switching')
+            if not self.status.scanning:
+                raise SiteError('error.not_scanning')
+            self.check_free()
+            if self.lift is None:
+                raise SiteError('error.no_lift_data')   # yüklü olup olmadığı bilinmiyor
+            if self.loaded:
+                raise SiteError('error.scanning_loaded')
+            self.stop_manual_drive()
+            self.mission = self.explore()
+            self.report(message('runner.starting'), MissionStatus.RUNNING)
+            response.success = True
+        except SiteError as error:
+            response.message = to_json(error.message)
+        return response
+
+    def explore(self):
+        """Haritada görülmemiş yer kalmayana kadar gezer, bitiş iletisini verir."""
+        yield from self.wait_for_data()
+        yield from self.leave_dock()
+        self.report(message('runner.exploring'))
+        yield from self.look_around()
+        explorer = Explorer(self.turn_radius, self.scan_start, self.explore_range)
+        failures = unreached = 0
+        while True:
+            yield from self.wait_for_map()
+            goal = explorer.choose(self.grid, self.place())
+            if goal is None:
+                break
+            # Engelin dibinde duran robot kendi ölçüsüyle çıkar, yoksa oradan rota çizilemez
+            room = self.grid.clearance(self.place()) > ROUTE_RADIUS + 0.05
+            if room != self.wide:
+                self.widen(room)
+                yield from self.wait(1.0)   # Nav2 maliyetleri yeniden hesaplasın
+            reached = yield from self.look_at(explorer, goal)
+            if reached is None:
+                failures = 0
+                continue
+            if goal.final or not reached:
+                explorer.skip(goal)
+            failures = 0 if reached else failures + 1
+            unreached += not reached
+            if failures == self.nav_attempts:
+                raise MissionError('fault.places_not_reached', count=failures)
+        if explorer.beyond:
+            return message('runner.explored_in_range', range=self.explore_range)
+        return message('runner.explored_partly' if unreached else 'runner.explored')
+
+    def widen(self, wide):
+        self.wide = wide
+        self.publish_footprint()
+
+    def look_around(self):
+        """Olduğu yerde bir tur döner: lidar arkayı görmez. Yer darsa hiç dönmez."""
+        turned, last, start = 0.0, self.pose[2], self.get_clock().now()
+        while turned < 2 * math.pi and self.age(start) < 4 * math.pi / SCAN_TURN:
+            if np.linalg.norm(self.points, axis=1).min(initial=np.inf) < self.turn_radius:
+                break
+            self.drive(0.0, 0.0 if self.is_blind() else SCAN_TURN)
+            yield
+            turned += wrap(self.pose[2] - last)
+            last = self.pose[2]
+        self.stop()
+
+    def look_at(self, explorer, goal):
+        """
+        Sınıra gider. Varırsa True, gidemezse False verir.
+
+        Sınır yoldayken görüldüyse ya da veri kesildiyse durur ve None verir.
+        """
+        start, checked, late = self.get_clock().now(), self.grid_time, False
+
+        def interrupted():
+            nonlocal checked, late
+            late = self.age(start) > 30.0 + goal.distance / 0.2
+            if late or self.is_blind():
+                return True
+            if self.grid_time == checked:
+                return False
+            checked = self.grid_time
+            return not explorer.is_open(self.grid, goal)
+        reached = yield from self.go_to(goal.pose, interrupted)
+        if reached is False:
+            # Konum kesilince Nav2 hedefi hemen bırakır; kesinti ise biraz sonra anlaşılır
+            failed = self.get_clock().now()
+            while self.age(failed) < self.data_timeout + 0.1:
+                if self.is_blind():
+                    return None
+                yield
+        return False if late else reached
+
+    def wait_for_map(self):
+        """Robot durduktan sonra çıkan haritayı bekler."""
+        start = self.get_clock().now()
+        while (self.grid_time is None or (self.grid_time - start).nanoseconds < 0.5e9
+               or self.is_blind()):
+            if self.age(start) > SCAN_PATIENCE:
+                raise MissionError('fault.no_scan_data')
+            yield
+
+    def is_blind(self):
+        """Lidar, odometri, harita ya da haritadaki yer kesildi mi."""
+        position = self.localization.position_time()
+        return (self.data_is_old() or position is None
+                or self.age(position) > self.data_timeout
+                or self.grid_time is not None and self.age(self.grid_time) > MAP_TIMEOUT)
 
     # Görev
 
@@ -371,17 +521,22 @@ class MissionRunner(Node):
             return
         try:
             next(self.mission)
-        except StopIteration:
-            self.end(MissionStatus.SUCCEEDED, message('runner.completed'))
+        except StopIteration as done:
+            self.end(MissionStatus.SUCCEEDED, done.value or message('runner.completed'))
         except MissionError as error:
-            self.end(MissionStatus.FAILED, message('runner.failed', reason=error.message))
+            self.end(MissionStatus.FAILED, message(
+                'runner.explore_failed' if self.status.scanning else 'runner.failed',
+                reason=error.message))
 
-    def run_mission(self, points, first, loop):
+    def wait_for_data(self):
         self.report(message('runner.waiting_for_data'))
         while (self.pose is None or self.points is None or self.lift is None
                or self.lookup('map', 'odom') is None
                or not self.navigator.server_is_ready()):
             yield
+
+    def run_mission(self, points, first, loop):
+        yield from self.wait_for_data()
         yield from self.leave_dock()
         while True:
             for index in range(first, len(self.steps)):
@@ -449,34 +604,47 @@ class MissionRunner(Node):
 
     def navigate(self, station, distance=0.0):
         """Nav2 ile istasyonun distance kadar önüne gider."""
-        x, y, yaw = compose(station, (-distance, 0.0, 0.0))
+        pose = compose(station, (-distance, 0.0, 0.0))
+        for failures in range(1, self.nav_attempts + 1):
+            if (yield from self.go_to(pose)):
+                return
+            self.get_logger().warning(f'Nav2 hedefe gidemedi ({failures}. deneme)')
+            yield from self.wait(2.0)
+        raise MissionError('fault.goal_not_reached')
+
+    def go_to(self, pose, interrupted=lambda: False):
+        """
+        Nav2 ile haritadaki pose'a gider. Varırsa True, gidemezse False verir.
+
+        interrupted doğru olursa robotu durdurur ve None verir.
+        """
+        x, y, yaw = pose
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
         goal.pose.header.frame_id = 'map'
         goal.pose.pose.position.x, goal.pose.pose.position.y = x, y
         goal.pose.pose.orientation.z = math.sin(yaw / 2)
         goal.pose.pose.orientation.w = math.cos(yaw / 2)
-        failures = 0
-        while failures < self.nav_attempts:
+        while True:
             self.sending = self.navigator.send_goal_async(goal)
             while not self.sending.done():
+                if interrupted():
+                    self.stop()
+                    return None
                 yield
             handle, self.sending = self.sending.result(), None
-            if not handle.accepted:
-                # Nav2 henüz etkinleşmedi
-                yield from self.wait(1.0)
-                continue
-            self.goal_handle = handle
-            result = handle.get_result_async()
-            while not result.done():
-                yield
-            self.goal_handle = None
-            if result.result().status == GoalStatus.STATUS_SUCCEEDED:
-                return
-            failures += 1
-            self.get_logger().warning(f'Nav2 hedefe gidemedi ({failures}. deneme)')
-            yield from self.wait(2.0)
-        raise MissionError('fault.goal_not_reached')
+            if handle.accepted:
+                break
+            yield from self.wait(1.0)   # Nav2 henüz etkinleşmedi
+        self.goal_handle = handle
+        result = handle.get_result_async()
+        while not result.done():
+            if interrupted():
+                self.stop()
+                return None
+            yield
+        self.goal_handle = None
+        return result.result().status == GoalStatus.STATUS_SUCCEEDED
 
     def find_rack(self, station):
         """Dururken bir saniye tarama toplar ve rafın odom'daki konumunu bulur."""
@@ -567,6 +735,10 @@ class MissionRunner(Node):
         self.publish_footprint()
         self.publish_status()
 
+    def place(self):
+        """Robotun haritadaki yeri (x, y, yaw)."""
+        return compose(self.lookup('map', 'odom'), self.pose)
+
     def to_odom(self, station):
         """Haritadaki konumu, konum düzeltmelerinin sıçratmadığı odom'a çevirir."""
         x, y, yaw = self.lookup('map', 'odom')
@@ -582,9 +754,13 @@ class MissionRunner(Node):
     def publish_footprint(self):
         """Raf robottan geniştir; Nav2 yük varken dar yerlere girmesin."""
         corners = self.loaded_footprint if self.loaded else self.footprint
-        msg = Polygon(points=[Point32(x=float(x), y=float(y)) for x, y in corners])
-        for publisher in self.footprint_pubs:
-            publisher.publish(msg)
+        around = [(ROUTE_RADIUS * math.cos(angle), ROUTE_RADIUS * math.sin(angle))
+                  for angle in np.radians(np.arange(0, 360, 15))]
+        for name, publisher in self.footprint_pubs.items():
+            # Denetleyici çarpışmaya robotun gerçek ölçüsüyle bakar, yalnızca rota genişler
+            shape = around if self.wide and name == 'global' else corners
+            publisher.publish(Polygon(
+                points=[Point32(x=float(x), y=float(y)) for x, y in shape]))
 
     def drive(self, speed, turn):
         msg = Twist()

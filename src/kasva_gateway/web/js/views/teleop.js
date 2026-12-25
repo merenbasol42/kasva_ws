@@ -8,7 +8,7 @@ import { h } from '../ui/dom.js'
 import { icon } from '../ui/icons.js'
 import { button, decimal, statusLine } from '../ui/widgets.js'
 import { lidarButton, miniMap } from './map/map.js'
-import { cancelScanButton, saveScanButton, startScanButton } from './scan.js'
+import { cancelScanButton, exploreButton, saveScanButton, startScanButton } from './scan.js'
 
 const PERIOD = 100          // ms; komut kesilince robot kendisi durur (manual_timeout)
 const CAMERA_SILENCE = 2000
@@ -199,13 +199,15 @@ export function teleopPage() {
       camera(),
       miniMap(),
       h('div', { class: 'stage-tools' }, lidarButton(),
-        scanning() ? [saveScanButton(), cancelScanButton()] : !running() && startScanButton())),
+        // Çalışan görev ya da otomatik tarama önce durdurulur
+        running() ? null
+          : scanning() ? [exploreButton(), saveScanButton(), cancelScanButton()] : startScanButton())),
     h('section', { class: 'controls', 'aria-label': t('drive.manual') },
       drivingPad(),
       h('div', { class: 'middle' },
         statusLine(),
         running()
-          ? button(t('drive.stop_mission'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
+          ? button(scanning() ? t('scan.explore_stop') : t('drive.stop_mission'), stop, { key: 'stop', icon: 'stop', kind: 'danger large', disabled: !online() })
           : h('div', { key: 'speeds', class: 'speeds', role: 'group', 'aria-label': t('drive.speed') },
               SPEEDS.map(speed => button(t(speed.label), () => { level = speed; update() }, {
                 key: speed.label, icon: speed.icon, 'aria-pressed': String(level === speed),

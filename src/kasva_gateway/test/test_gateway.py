@@ -284,6 +284,39 @@ def test_scan_is_started_and_cancelled_from_a_device(sites):
     scenario(sites, test)
 
 
+def test_robot_explores_from_a_device(sites, monkeypatch):
+    async def test(robot):
+        runner, device = robot.runner, await robot.device()
+        runner.accept = False
+        assert (await device.play('explore'))['message'] == REFUSAL
+        runner.accept = True
+        assert (await device.play('explore'))['ok']
+        runner.scan(code='runner.exploring', state=MissionStatus.RUNNING)
+        await device.until(lambda latest: latest['status']['scanning'])
+        assert device.latest['status']['state'] == 'running'
+        # Gittiği yol görünür, elle sürülemez
+        runner.plan((0.0, 0.0), (1.0, 0.0))
+        await device.until(lambda latest: latest['path']['points'] == [[0, 0], [1, 0]])
+        reply = await device.play('drive', speed=0.3, turn=0)
+        assert reply['message']['code'] == 'error.exploring'
+        # Bağlantının kopması durdurmaz; yeniden bağlanan durdurabilir
+        device.connection.close()
+        device = await robot.device(login=False)
+        assert (await device.ask('login', pin=PIN))['ok']
+        await device.until(lambda latest: latest.get('status', {}).get('connected'))
+        assert device.latest['status']['state'] == 'running'
+        assert (await device.ask('stop'))['ok']
+        assert runner.calls == [('explore',), ('explore',), ('stop',)]
+
+        monkeypatch.setattr(server, 'MAX_AGE', 0.1)
+        await device.until(lambda latest: 'robot' in latest)
+        seen = device.latest['robot']['time']
+        await asyncio.sleep(0.2)
+        reply = await device.ask('explore', time=seen)
+        assert reply['message']['code'] == 'error.too_late'
+    scenario(sites, test)
+
+
 def test_scanned_site_remembers_the_racks_of_the_previous_one(sites):
     async def test(robot):
         depo = Site(sites, 'depo')

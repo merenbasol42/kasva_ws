@@ -464,6 +464,49 @@ def test_scan_is_started_and_saved_as_a_site(sites):
     scenario(sites, test)
 
 
+def test_robot_scans_by_itself(sites):
+    async def test(robot):
+        async with opened(robot) as page, filming(robot):
+            runner = robot.runner
+
+            def explore(code, state):
+                runner.scan('depo', code, state=state)
+            await scanning(robot, page)
+            await expect(page.locator('.panel')).to_contain_text('13 cm')
+            runner.accept = False
+            await button(page, 'Otomatik tara').click()
+            await expect(page.get_by_role('alert')).to_contain_text('Asansör')
+            runner.accept = True
+            await button(page, 'Otomatik tara').click()
+            await until(lambda: runner.calls == [('explore',)] * 2)
+            explore('runner.exploring', MissionStatus.RUNNING)
+            await expect(page.locator('.now')).to_contain_text('kendisi geziyor')
+            for name in ('Otomatik tara', 'Haritayı kaydet', 'Vazgeç'):
+                await expect(button(page, name)).to_have_count(0)
+            await expect(page.locator('.guide')).to_have_count(0)
+            await button(page, 'Durdur').click()
+            await until(lambda: runner.calls[-1] == ('stop',))
+
+            # Teleoperasyon sayfasında da aynısı; kendisi gezerken elle sürülmez
+            await button(page, 'Teleoperasyon').click()
+            await expect(button(page, 'İleri')).to_be_disabled()
+            await expect(button(page, 'Haritayı kaydet')).to_have_count(0)
+            await button(page, 'Taramayı durdur').click()
+            await until(lambda: runner.calls[-2:] == [('stop',)] * 2)
+            explore('runner.explore_stopped', MissionStatus.STOPPED)
+            await expect(button(page, 'İleri')).to_be_enabled()
+            await button(page, 'Otomatik tara').click()
+            await until(lambda: runner.calls[-1] == ('explore',))
+            explore('runner.exploring', MissionStatus.RUNNING)
+            await expect(button(page, 'İleri')).to_be_disabled()
+            explore('runner.explored', MissionStatus.SUCCEEDED)
+            await expect(page.locator('.now')).to_contain_text('haritayı kaydedebilirsiniz')
+            await expect(button(page, 'Haritayı kaydet')).to_be_enabled()
+            await button(page, 'Görevler').click()
+            await expect(button(page, 'Haritayı kaydet')).to_have_class(re.compile('primary'))
+    scenario(sites, test)
+
+
 def test_scan_is_cancelled(sites):
     async def test(robot):
         async with opened(robot) as page, filming(robot):
@@ -505,11 +548,13 @@ def test_scanning_fits_a_phone(sites, width, height):
             robot.runner.scan(previous='depo')
             await page.get_by_role('tab', name='Görevler').tap()
             await expect(page.locator('.guide')).to_be_visible()
-            for language, save, cancel in (
-                    ('tr', 'Haritayı kaydet', 'Vazgeç'), ('en', 'Save map', 'Cancel')):
+            for language, explore, save, cancel in (
+                    ('tr', 'Otomatik tara', 'Haritayı kaydet', 'Vazgeç'),
+                    ('en', 'Auto scan', 'Save map', 'Cancel')):
                 await page.locator('.language').select_option(language)
                 for tab in (0, 1, 2):
                     await page.get_by_role('tab').nth(tab).tap()
+                    await expect(button(page, explore)).to_be_in_viewport(ratio=1)
                     await expect(button(page, save)).to_be_in_viewport(ratio=1)
                     await expect(button(page, cancel)).to_be_in_viewport(ratio=1)
                     assert await clipped_labels(page) == []
