@@ -1,5 +1,42 @@
 # Kasva
 
+ROS 2 Jazzy + Gazebo Harmonic simülasyonu. Kod yorumları, arayüz metinleri ve belgeler Türkçedir.
+Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yalnızca ilgili başlığı oku.
+
+## Nerede ne var (`src/`)
+
+- `kasva_control/kasva_control/`: `mission_runner.py` (görev yürütme), `missions.py` (depo ve görev
+  dosyaları), `rack.py` (rafı bulma), `line_follower.py` + `line_detection.py`,
+  `obstacle_avoider.py` + `heading_planner.py`
+- `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
+  `library.py` (depo düzenleme), `site_map.py` (harita)
+- `kasva_gateway/web/`: `store.js` (durum ve komutlar), `map.js`, `panel.js` (görevler),
+  `teleop.js`, `app.js` (iskelet), `i18n.js`, `style.css`
+- `kasva_bringup/`: `launch/`, `config/`, `sites/depo/` (noktalar ve görevler)
+- `kasva_description/urdf/`: robot modeli. `kasva_gazebo/worlds/`: dünyalar
+
+`build/`, `install/`, `log/`, `.venv/` ile `.glb`, `.stl`, `.pgm` dosyalarını okuma, aramalara katma.
+
+## Komutlar (proje kökünde)
+
+```bash
+source install/setup.bash
+colcon build --symlink-install --packages-select <paket>
+python3 -m pytest -q src/kasva_control/test                    # 1 sn
+.venv/bin/python -m pytest -q src/kasva_gateway/test           # 1 dk, tarayıcı testleri dahil
+ros2 launch kasva_bringup warehouse.launch.py headless:=true   # depo ve web arayüzü
+```
+
+Değişikliğe uyan test dosyasını çalıştır. Gateway testleri aynı `ROS_DOMAIN_ID`'yi kullanır;
+`test_gateway.py` ile `test_web.py`'yi aynı anda çalıştırma.
+
+## Birlikte değişmesi gerekenler
+
+- Arayüz metni ya da robotun gönderdiği açıklama: `web/i18n.js` içine İngilizcesi
+- Gateway iletileri: `kasva_gateway/PROTOCOL.md`
+- `warehouse.sdf` içindeki duvar, raf, engel: `kasva_bringup/scripts/generate_map.py` çalıştırılır
+- Robot, raf ya da kamera ölçüsü: README'deki "Ayarlar" başlığına bak
+
 ## "github gönderme işi"
 
 Kullanıcı bunu dediğinde aşağıdakilerin hepsini sırayla yap. Bu söz hepsinin onayıdır, ara
