@@ -1,0 +1,8 @@
+loop: true
+steps:
+- action: go
+  point: Nokta 1
+- action: go
+  point: Nokta 2
+- action: go
+  point: Nokta 3

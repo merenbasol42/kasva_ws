@@ -1,0 +1,20 @@
+map: harita.yaml
+simulation:
+  world: warehouse
+  racks:
+  - - 9.3
+    - 2.6
+    - 0.0
+points:
+  Nokta 1:
+    x: 0.58
+    y: -1.857
+    yaw: 0.0
+  Nokta 2:
+    x: 8.644
+    y: -1.697
+    yaw: 1.0281
+  Nokta 3:
+    x: 4.452
+    y: 2.592
+    yaw: -3.0723
