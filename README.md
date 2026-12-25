@@ -258,6 +258,7 @@ ros2 launch kasva_description display.launch.py
 |---|---|---|
 | `headless:=true` | `false` | Gazebo penceresini açmaz |
 | `rviz:=false` | `true` (depoda `false`) | RViz'i açmaz |
+| `nvidia:=true` | `false` | Gazebo ve RViz'i NVIDIA ekran kartında çalıştırır (iki ekran kartlı bilgisayarlar için) |
 
 ## Paketler
 

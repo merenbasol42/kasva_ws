@@ -86,6 +86,7 @@ def start(context):
                 'switchable': 'true',
                 'headless': argument('headless'),
                 'rviz': argument('rviz'),
+                'nvidia': argument('nvidia'),
             }.items(),
         ),
         *racks,
@@ -152,5 +153,6 @@ def generate_launch_description():
             description='Terminalde logu görünecek programlar, virgülle; hepsi için all'),
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='false'),
+        DeclareLaunchArgument('nvidia', default_value='false'),
         OpaqueFunction(function=start),
     ])

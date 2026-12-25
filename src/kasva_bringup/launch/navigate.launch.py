@@ -54,6 +54,7 @@ def generate_launch_description():
                         'düğümleri açılır, kullanılmayan boşta bekler'),
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('nvidia', default_value='false'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([share, 'launch', 'sim.launch.py'])),
@@ -62,6 +63,7 @@ def generate_launch_description():
                 'track': 'none',
                 'headless': LaunchConfiguration('headless'),
                 'rviz': LaunchConfiguration('rviz'),
+                'nvidia': LaunchConfiguration('nvidia'),
                 'rviz_config': 'navigate.rviz',
             }.items(),
         ),

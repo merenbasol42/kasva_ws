@@ -17,6 +17,7 @@ def generate_launch_description():
             description='Takip edilecek pist'),
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('nvidia', default_value='false'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([share, 'launch', 'sim.launch.py'])),
@@ -25,6 +26,7 @@ def generate_launch_description():
                 'track': LaunchConfiguration('track'),
                 'headless': LaunchConfiguration('headless'),
                 'rviz': LaunchConfiguration('rviz'),
+                'nvidia': LaunchConfiguration('nvidia'),
             }.items(),
         ),
         Node(

@@ -18,6 +18,15 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
+# Çizimi NVIDIA kartına yönlendiren ortam değişkenleri
+NVIDIA_ENV = {
+    '__NV_PRIME_RENDER_OFFLOAD': '1',
+    '__GLX_VENDOR_LIBRARY_NAME': 'nvidia',    # pencereler: Gazebo arayüzü, RViz
+    # Kamera ve lidar EGL ile çizilir; bu olmadan tümleşik kartta kalabilirler
+    '__EGL_VENDOR_LIBRARY_FILENAMES': '/usr/share/glvnd/egl_vendor.d/10_nvidia.json',
+}
+
+
 def generate_launch_description():
     gazebo_share = FindPackageShare('kasva_gazebo')
     track = LaunchConfiguration('track')
@@ -58,6 +67,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'rviz_config', default_value='sim.rviz',
             description='rviz klasöründeki düzen dosyası'),
+        DeclareLaunchArgument(
+            'nvidia', default_value='false', choices=['true', 'false'],
+            description="Gazebo ve RViz'i NVIDIA ekran kartında çalıştır"),
+        *[SetEnvironmentVariable(
+            name, value, condition=IfCondition(LaunchConfiguration('nvidia')))
+          for name, value in NVIDIA_ENV.items()],
         # Çok ağ arayüzü olan makinelerde (Docker, VPN...) Gazebo'nun iç bağlantıları
         # ara sıra eksik kuruluyor ve robot cmd_vel'e uymuyor. Yalnız yereli kullan.
         SetEnvironmentVariable(
