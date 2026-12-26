@@ -26,9 +26,10 @@ WALL = 0.012
 DECK = 0.010                        # gövdenin üst kapağının kalınlığı
 CAVITY_FLOOR = 0.18                 # asansör boşluğunun tabanı
 
-# Lidar yarığı: önü ve iki yanı açık, lidar bu yüzden 180 derece görür
+# Lidar yarığı: önü ve iki yanı tekerin yakınına kadar açık. Lidar 234 derece görür, scan_filter
+# 230'unu kullanır; bu açının içine giren parça taramada engel olur
 SLOT_BOTTOM, SLOT_TOP = 0.12, 0.15
-SLOT_BACK = 0.21                    # x, yarık buradan öne doğru açık
+SLOT_BACK = 0.15                    # x, yarık buradan öne doğru açık
 
 # Tekerler
 WHEEL_RADIUS, WHEEL_WIDTH = 0.08, 0.05
@@ -39,7 +40,7 @@ CASTER_RADIUS = 0.029
 PLATE_X, PLATE_Y, PLATE_Z = 0.52, 0.40, 0.010
 PLATE_GAP = 0.006
 PLATE_CORNER, PLATE_EDGE = 0.025, 0.004     # köşe ve üst kenar yuvarlatma yarıçapı
-SCREW_X, SCREW_Y = 0.225, 0.165
+SCREW_X, SCREW_Y = 0.19, 0.165       # öndekiler lidarın görüşünün hemen dışında
 SCREW_LENGTH, SCREW_RADIUS = 0.235, 0.008
 
 SEAM_X = 0.18                       # yan panellerin birleşme yeri
@@ -408,8 +409,11 @@ def build_chassis():
         right = (-side, 0, 0)
         parts += logo('side_logo', 0.115, 'white', (0, y, 0.200), right, (0, 0, 1))
         for x in (SEAM_X, -SEAM_X):
-            line = [[(-0.001, 0), (0.001, 0), (0.001, SHOULDER - BOTTOM),
-                     (-0.001, SHOULDER - BOTTOM)]]
+            # Lidar yarığının önünden geçen çizgi ışınları keserdi
+            spans = ([(BOTTOM, SLOT_BOTTOM), (SLOT_TOP, SHOULDER)] if x > SLOT_BACK
+                     else [(BOTTOM, SHOULDER)])
+            line = [[(-0.001, low - BOTTOM), (0.001, low - BOTTOM), (0.001, high - BOTTOM),
+                     (-0.001, high - BOTTOM)] for low, high in spans]
             parts.append(flat('seam', line, 'dark', (x, side * (y_side + 0.0006), BOTTOM),
                               right, (0, 0, 1)))
             up = Vector((0, side * slope.y, slope.z))

@@ -73,7 +73,7 @@ ettirmesin. `stop` her zaman uygulanır.
 
 `drive` ve `lift` görev ya da otomatik tarama çalışırken reddedilir. `drive` sürüş boyunca saniyede 10 kez yinelenmeli,
 bırakılınca `speed` ve `turn` 0 gönderilmelidir. Komut yarım saniye kesilirse robot kendisi durur.
-Hız, robotun sınırını (`warehouse.yaml`) aşamaz. `time` burada en çok 1,5 saniye eski olabilir;
+Hız, robotun sınırını (`mission_runner.yaml`) aşamaz. `time` burada en çok 1,5 saniye eski olabilir;
 durduran `drive` için hiç bakılmaz. Asansör hareket ederken sürüş komutları uygulanmaz.
 
 ### Harita tarama

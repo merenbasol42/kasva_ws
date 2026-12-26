@@ -29,8 +29,9 @@
   gz_type_name: "gz.msgs.Model"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/scan"
-  gz_topic_name: "/scan"
+# 360 derecelik ham tarama; /scan'i bundan scan_filter üretir (kasva_control)
+- ros_topic_name: "/scan_raw"
+  gz_topic_name: "/scan_raw"
   ros_type_name: "sensor_msgs/msg/LaserScan"
   gz_type_name: "gz.msgs.LaserScan"
   direction: GZ_TO_ROS

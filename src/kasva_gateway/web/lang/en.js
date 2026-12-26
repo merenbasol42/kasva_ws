@@ -53,7 +53,7 @@ export default {
   'scan.by_hand': 'Scanning by hand',
   'scan.guide_drive': 'Drive the robot slowly on the Teleoperation page. The map grows as you go.',
   'scan.guide_turn':
-    'The lidar only sees ahead. Make a full turn on the spot in every room and at the end of aisles.',
+    'The lidar cannot see behind. Make a full turn on the spot in every room and at the end of aisles.',
   'scan.guide_racks':
     'Keep movable racks out of the area, they are mapped like walls. When driven by hand the robot does not stop at obstacles by itself.',
   'scan.guide_save': 'When no grey area is left, press “Save map”.',

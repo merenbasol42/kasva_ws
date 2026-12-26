@@ -1,7 +1,7 @@
 # Kasva
 
 Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
-Robotun üstünde yük asansörü, önündeki yarıkta 180 derece gören bir lidar vardır.
+Robotun üstünde yük asansörü, önündeki yarıkta 230 derece gören bir lidar vardır.
 Robot SLAM Toolbox ile harita çıkarır, Nav2 ile o haritada yol planlar ve depoda yük
 raflarını taşır; görevler bir arayüzde hazırlanıp kaydedilir ve oynatılır.
 
@@ -30,7 +30,7 @@ Simülasyon kendiliğinden başlar, Play'e basmak gerekmez. Kapatmak için `Ctrl
 ### Depo: görev hazırlama ve oynatma
 
 ```bash
-ros2 launch kasva_bringup warehouse.launch.py
+ros2 launch kasva_bringup simulate.launch.py
 ```
 
 Görev arayüzü bir web sayfasıdır. Depo açılınca `gateway` düğümü adresini çıktıya yazar:
@@ -61,7 +61,7 @@ hatırlanır. Seçilene kadar cihazın ayarları kullanılır, dili bu ikisinden
 Arayüzsüz kullanım:
 
 ```bash
-ros2 launch kasva_bringup warehouse.launch.py mission:="Git gel"
+ros2 launch kasva_bringup simulate.launch.py mission:="Git gel"
 ros2 service call /mission/start kasva_interfaces/srv/StartMission "{mission: Git gel}"
 ros2 service call /mission/stop std_srvs/srv/Trigger
 ```
@@ -94,7 +94,7 @@ kaydedilir. Depo açıkken yapılır, launch yeniden başlatılmaz:
    sırayla gider; gidecek yer kalmayınca durur ve bildirir. Sayfa kapansa da sürer, **Durdur** her an
    durdurur.
 3. İsterseniz **Teleoperasyon** sayfasında elle sürün; otomatik taramadan önce, sonra ya da onu
-   durdurup. Köşedeki haritada gri yerler henüz görülmemiştir. Lidar yalnızca önü görür: her odada ve
+   durdurup. Köşedeki haritada gri yerler henüz görülmemiştir. Lidar arkayı görmez: her odada ve
    koridor sonunda olduğunuz yerde bir tur dönün, duvar diplerini ve rafların arkasını da gezin.
 4. Bitince **Haritayı kaydet**'e basıp ad verin. Tarama biter, robot birkaç saniye içinde yeni depoya
    geçer; noktaları ve görevleri ekleyip çalıştırabilirsiniz. **Vazgeç** taranan haritayı siler ve
@@ -104,14 +104,14 @@ Sonra doğrudan yeni depoyla açmak için `site:="Yeni depo"`, kayıtlı depo a�
 için `scan:=true` verin (bu durumda dönülecek depo olmadığından **Vazgeç** yoktur):
 
 ```bash
-ros2 launch kasva_bringup warehouse.launch.py scan:=true
+ros2 launch kasva_bringup simulate.launch.py scan:=true
 ```
 
 - Otomatik taramada robotun başında durun. Lidar 13 cm yüksekliği tarar: ondan alçak ya da havada
   asılı engelleri, camı ve merdiven boşluğunu görmez.
 - Otomatik tarama, taramanın başladığı yerden 15 metreden uzağa gitmez; böylece açık kapıdan çıkıp
-  uzaklaşmaz. Daha ötesi kaldıysa bitince söyler. Sınır `warehouse.yaml` içindeki `explore_range`
-  ayarıdır.
+  uzaklaşmaz. Daha ötesi kaldıysa bitince söyler. Sınır `mission_runner.yaml` içindeki
+  `explore_range` ayarıdır.
 - Robot 95 santimetreden dar geçitlere ve taşınabilir rafların altına kendiliğinden girmez, oraları
   dışarıdan görebildiği kadar tarar. Gidemediği yeri atlar; art arda üç yere gidemezse durup
   nedenini söyler.
@@ -155,8 +155,8 @@ Terminalde yalnızca `mission_runner` ve `gateway` logları ile bütün programl
 görünür. Başka logları görmek için adlarını virgülle verin:
 
 ```bash
-ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,gateway,amcl
-ros2 launch kasva_bringup warehouse.launch.py logs:=all    # hepsi
+ros2 launch kasva_bringup simulate.launch.py logs:=mission_runner,gateway,amcl
+ros2 launch kasva_bringup simulate.launch.py logs:=all    # hepsi
 ```
 
 Adlar: `gazebo`, `parameter_bridge`, `image_bridge`, `robot_state_publisher`, `create`,
@@ -218,7 +218,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard   # ikinci terminalde, klav
 
 `world`, `src/kasva_simulate/worlds/` içindeki dosyanın uzantısız adıdır; olmayan bir ad verilirse
 hata mesajı eldeki dünyaları sayar. Her dünyanın noktaları ve görevleri hazır bir deposu vardır;
-onu açmak için `ros2 launch kasva_bringup warehouse.launch.py site:=fabrika`:
+onu açmak için `ros2 launch kasva_bringup simulate.launch.py site:=fabrika`:
 
 | `world:=` | `site:=` | Alan |
 |---|---|---|
@@ -227,7 +227,7 @@ onu açmak için `ros2 launch kasva_bringup warehouse.launch.py site:=fabrika`:
 | `highbay` | `yuksek_raf` | Yüksek raflı depo: birbirine benzeyen 1.4 metrelik koridorlar |
 | `shipping` | `sevkiyat` | Sevkiyat tesisi: 1.3 metrelik kapılarla ayrılmış odalar ve rampalar |
 
-Yük rafları dünyada değil deponun `site.yaml` dosyasındadır, yalnız `warehouse.launch.py` koyar.
+Yük rafları dünyada değil deponun `site.yaml` dosyasındadır, yalnız `simulate.launch.py` koyar.
 İkinci raf fizik hesabını ağırlaştırır: dizüstü bilgisayarda simülasyon gerçek zamanın gerisine
 düşebilir (ölçülen hız 0.93).
 
@@ -275,7 +275,7 @@ Gazebo'suz denenebilen mantık `include/route.hpp`, testi `test/test_route.cpp`.
    ```
 
 `gazebo.launch.py` eklentileri kendisi bulur, ortam değişkeni ayarlamak gerekmez. Terminalde yalnız
-`gzerr` ve `gzwarn` iletileri görünür; `warehouse.launch.py` bunlardan yalnız hataları gösterir,
+`gzerr` ve `gzwarn` iletileri görünür; `simulate.launch.py` bunlardan yalnız hataları gösterir,
 hepsi için `logs:=mission_runner,gateway,gazebo` verin.
 
 ### Yük asansörü
@@ -310,7 +310,7 @@ ros2 launch kasva_description display.launch.py
 |---|---|
 | `kasva_description` | Robotun URDF modeli, sensörleri ve Gazebo eklentileri |
 | `kasva_simulate` | Gazebo simülasyonu: `gazebo.launch.py`, dünyalar, modeller, kendi eklentilerimiz, ROS köprüsünün ayarı |
-| `kasva_control` | `mission_runner` düğümü: görev yürütme, raf taşıma, otomatik tarama |
+| `kasva_control` | `mission_runner` düğümü: görev yürütme, raf taşıma, otomatik tarama. `scan_filter` düğümü: lidar verisini kırpar |
 | `kasva_gateway` | Görev arayüzü (web) ve onu ağa sunan `gateway` düğümü |
 | `kasva_interfaces` | Görev mesajı, görev ve tarama servisleri |
 | `kasva_bringup` | Nav2'yi ve depoyu açan launch dosyaları, düğüm ayarları, kayıtlı depolar |
@@ -324,7 +324,8 @@ ros2 launch kasva_description display.launch.py
 | `/manual/cmd_vel` | `geometry_msgs/Twist` | `mission_runner`'a, elle sürüş; görev ya da otomatik tarama çalışırken uygulanmaz |
 | `/joint_states` | `sensor_msgs/JointState` | robottan, tekerler ve asansör |
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | robottan |
-| `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz, öndeki 180 derece |
+| `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz, öndeki 230 derece, 0.2 derece arayla; taşınan rafın ayakları silinmiştir |
+| `/scan_raw` | `sensor_msgs/LaserScan` | lidarın ham verisi, 360 derece; `scan_filter` bundan `/scan`'i üretir |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | robottan, 1280x720 JPEG, 30 Hz. Ham hali `/camera/image_raw` |
 | `/goal_pose` | `geometry_msgs/PoseStamped` | Nav2 hedefi |
 | `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita; taranırken arayüze gider |
@@ -354,11 +355,16 @@ python3 src/kasva_bringup/scripts/generate_map.py factory fabrika
 
 Yük rafının ölçüleri robota göre seçilmiştir; nedenleri `load_rack/model.sdf` başında
 yazar. Ayakların yerini değiştirirseniz `kasva_control/rack.py` içindeki `LEGS` ile
-`warehouse.yaml` içindeki `loaded_footprint` da değişmelidir.
+`mission_runner.yaml` içindeki `loaded_footprint` da değişmelidir.
+
+Lidar tam tur döner ama arkaya bakan ışınları gövdeye çarpar. `/scan`'e giren açı, `scan_filter`
+düğümünün `field_of_view` parametresidir (230 derece); yarık `build_meshes.py` içindeki `SLOT_BACK`
+ile bundan biraz geniş açılmıştır. Gerçek robotta lidar sürücüsünün konusunu `/scan_raw`'a bağlayıp
+aynı düğümü çalıştırın.
 
 Çarpışma kutuları, sensör yerleri ve kameranın eğimi (`camera_pitch`)
 `kasva.urdf.xacro` içindedir. Gövde ölçüsü değişirse `nav2.yaml` içindeki `footprint` ile
-`warehouse.yaml` içindeki sınırlar da değişmelidir.
+`mission_runner.yaml` içindeki sınırlar da değişmelidir.
 
 ## Testler
 

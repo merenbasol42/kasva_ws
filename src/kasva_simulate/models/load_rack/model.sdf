@@ -5,8 +5,9 @@
      - Tablanın altı 0.32 m: gövdenin üstünden (0.30) yüksek, asansörün en üst
        konumundan (0.417) alçak. Kalkınca ayaklar yerden yaklaşık 10 cm kesilir.
      - Ayaklar y = ±0.38: robotun iki yanında yaklaşık 8 cm boşluk kalır.
-     - Ayaklar x = ±0.20: raf taşınırken öndekiler lidarın (x = 0.29) arkasında
-       kalır, yoksa robot kendi yükünü engel sanar.
+     - Ayaklar x = ±0.20: raf taşınırken öndekiler lidarın (x = 0.29) arkasında kalır, önünü
+       kapatmaz. Yine de görüş alanındadırlar; robot kendi yükünü engel sanmasın diye
+       kasva_control/scan_filter.py bu ayaklara çarpan ışınları siler.
      Ayakların yeri kasva_control/rack.py içinde de yazılıdır. -->
 <sdf version="1.10">
   <model name="load_rack">

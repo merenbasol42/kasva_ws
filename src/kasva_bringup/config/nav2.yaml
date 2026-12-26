@@ -93,7 +93,7 @@ global_costmap:
     ros__parameters:
       global_frame: map
       robot_base_frame: base_footprint
-      # Boyut haritadan alınmaz: lidar yalnızca önü gördüğü için SLAM'in ilk haritası
+      # Boyut haritadan alınmaz: lidar arkayı görmediği için SLAM'in ilk haritası
       # robotun bulunduğu yeri kapsamıyor ve oradan rota çizilemiyor
       rolling_window: true
       width: 24                   # m, hedef robottan en çok bunun yarısı kadar uzakta olabilir

@@ -1,14 +1,15 @@
 """
-Depoyu açar. Görevler, gateway'in sunduğu web arayüzünde hazırlanıp oynatılır.
-Arayüzün adresi ve PIN'i çıktıya yazılır.
+Ana simülasyon launch dosyası: Gazebo, Nav2, görev yürütücü ve web arayüzünü açar.
+Görevler, gateway'in sunduğu web arayüzünde hazırlanıp oynatılır. Arayüzün adresi ve PIN'i
+çıktıya yazılır.
 
-    ros2 launch kasva_bringup warehouse.launch.py
-    ros2 launch kasva_bringup warehouse.launch.py mission:="Git gel"
-    ros2 launch kasva_bringup warehouse.launch.py logs:=mission_runner,amcl
+    ros2 launch kasva_bringup simulate.launch.py
+    ros2 launch kasva_bringup simulate.launch.py mission:="Git gel"
+    ros2 launch kasva_bringup simulate.launch.py logs:=mission_runner,amcl
 
 Yeni harita taramaya arayüzden geçilir. Kayıtlı depo olmadan doğrudan taramayla açmak için:
 
-    ros2 launch kasva_bringup warehouse.launch.py scan:=true
+    ros2 launch kasva_bringup simulate.launch.py scan:=true
 """
 
 from pathlib import Path
@@ -94,7 +95,7 @@ def start(context):
             package='kasva_control',
             executable='mission_runner',
             output='screen',
-            parameters=[str(SHARE / 'config' / 'warehouse.yaml'), {
+            parameters=[str(SHARE / 'config' / 'mission_runner.yaml'), {
                 'use_sim_time': True,
                 'sites_dir': str(sites_dir),
                 # Yalnızca rakamdan oluşan ad da metin kalsın

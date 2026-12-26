@@ -13,6 +13,7 @@
   <depend>gz_sim_vendor</depend>
 
   <exec_depend>compressed_image_transport</exec_depend>
+  <exec_depend>kasva_control</exec_depend>
   <exec_depend>kasva_description</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

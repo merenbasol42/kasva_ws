@@ -53,7 +53,7 @@ export default {
   'scan.by_hand': 'Elle tarama',
   'scan.guide_drive': 'Teleoperasyon sayfasında robotu yavaşça sürün. Harita gezdikçe büyür.',
   'scan.guide_turn':
-    'Lidar yalnızca önü görür. Her odada ve koridorun sonunda olduğunuz yerde bir tur dönün.',
+    'Lidar arkayı görmez. Her odada ve koridorun sonunda olduğunuz yerde bir tur dönün.',
   'scan.guide_racks':
     'Taşınabilir raflar alanda olmasın, haritaya duvar gibi işlenir. Elle sürerken robot engelde kendisi durmaz.',
   'scan.guide_save': 'Gri kalan yer bitince “Haritayı kaydet”e basın.',

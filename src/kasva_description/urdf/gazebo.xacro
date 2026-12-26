@@ -3,7 +3,7 @@
 
   <gazebo reference="lidar_link">
     <sensor name="lidar" type="gpu_lidar">
-      <topic>scan</topic>
+      <topic>scan_raw</topic>
       <gz_frame_id>lidar_link</gz_frame_id>
       <update_rate>10</update_rate>
       <always_on>true</always_on>
@@ -11,12 +11,13 @@
       <lidar>
         <scan>
           <horizontal>
-            <!-- Yarık yalnızca öne açık: 180 derece, 1 derece arayla. Işınlar yarım
-                 derecelere düşer; Gazebo tam 45 derecede yarığın kenarını engel sanıyor -->
-            <samples>180</samples>
+            <!-- Gerçek lidar gibi tam tur, 0.2 derece arayla. Yarığın dışına bakanları
+                 scan_filter atar. Işınlar 0.1, 0.3... derecelere düşer; Gazebo tam 45
+                 derecede yarığın kenarını engel sanıyor -->
+            <samples>1800</samples>
             <resolution>1</resolution>
-            <min_angle>${radians(-89.5)}</min_angle>
-            <max_angle>${radians(89.5)}</max_angle>
+            <min_angle>${radians(-179.9)}</min_angle>
+            <max_angle>${radians(179.9)}</max_angle>
           </horizontal>
         </scan>
         <range>

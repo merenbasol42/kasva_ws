@@ -7,7 +7,8 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
 
 - `kasva_control/kasva_control/`: `mission_runner.py` (görev yürütme), `missions.py` (depo ve görev
   dosyaları), `localization.py` (AMCL ile SLAM arasında geçiş), `exploration.py` (otomatik taramada
-  gidilecek yer), `rack.py` (rafı bulma), `geometry.py` (ortak hesaplar)
+  gidilecek yer), `rack.py` (rafı bulma), `scan_filter.py` (lidarı 230 dereceye kırpma, taşınan rafı
+  silme), `geometry.py` (ortak hesaplar)
 - `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
   `library.py` (depo düzenleme), `site_map.py` (harita, taranan harita)
 - `kasva_gateway/web/`: `style.css`, `lang/` (metinler), `js/app.js` (iskelet). `js/` altında üstteki
@@ -18,7 +19,7 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
   - `core/`: `store.js` (durum ve komutlar), `link.js` (bağlantı), `i18n.js` (dil seçimi)
 - `kasva_simulate/`: `launch/gazebo.launch.py` (Gazebo, robot, köprü), `worlds/`, `models/`, `config/bridge.yaml`,
   `plugins/<ad>/` (kendi Gazebo eklentilerimiz, C++; `patrol` örnektir, ekleme adımları README'de)
-- `kasva_bringup/`: `launch/` (`warehouse` → `navigate` → `gazebo.launch.py`), `config/`, `sites/` (depolar:
+- `kasva_bringup/`: `launch/` (`simulate` → `navigate` → `gazebo.launch.py`), `config/`, `sites/` (depolar:
   harita, noktalar, görevler; kullanıcının verisidir)
 - `kasva_description/urdf/`: robot modeli
 
@@ -31,7 +32,7 @@ source install/setup.bash
 colcon build --symlink-install --packages-select <paket>
 python3 -m pytest -q src/kasva_control/test                    # 1 dk
 .venv/bin/python -m pytest -q src/kasva_gateway/test           # 1 dk, tarayıcı testleri dahil
-ros2 launch kasva_bringup warehouse.launch.py headless:=true   # depo ve web arayüzü
+ros2 launch kasva_bringup simulate.launch.py headless:=true   # depo ve web arayüzü
 colcon test --packages-select kasva_simulate && colcon test-result --verbose    # eklenti testleri
 ros2 launch kasva_simulate gazebo.launch.py world:=warehouse headless:=true rviz:=false   # yalnız simülasyon
 ```

@@ -20,6 +20,7 @@ setup(
     entry_points={
         'console_scripts': [
             'mission_runner = kasva_control.mission_runner:main',
+            'scan_filter = kasva_control.scan_filter:main',
         ],
     },
 )

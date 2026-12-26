@@ -28,9 +28,9 @@ class World:
         self.walls[rows, columns] = filled
 
     def look(self, pose, reach=10.0):
-        """Öndeki 180 dereceyi görür."""
+        """Öndeki 230 dereceyi görür."""
         x, y, yaw = pose
-        angles = yaw + np.radians(np.arange(-90, 90.1, 0.25))
+        angles = yaw + np.radians(np.arange(-115, 115.1, 0.25))
         distance = np.arange(0, reach, RESOLUTION / 2)
         columns = ((x + np.outer(np.cos(angles), distance)) / RESOLUTION).astype(int)
         rows = ((y + np.outer(np.sin(angles), distance)) / RESOLUTION).astype(int)

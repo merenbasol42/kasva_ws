@@ -104,6 +104,13 @@ def generate_launch_description():
                 'use_sim_time': True,
             }],
         ),
+        # /scan_raw -> /scan: robotun kendi gövdesine ve taşıdığı rafa çarpan ışınları atar
+        Node(
+            package='kasva_control',
+            executable='scan_filter',
+            output='screen',
+            parameters=[{'use_sim_time': True}],
+        ),
         # Kamera: /camera/image_raw ve onun JPEG hali /camera/image_raw/compressed
         Node(
             package='ros_gz_image',
