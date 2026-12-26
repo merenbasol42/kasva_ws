@@ -1,0 +1,12 @@
+map: harita.yaml
+simulation:
+  world: highbay
+  racks:
+  - [-0.4, 4.6, 1.5708]
+points:
+  Kabul: {x: -0.4, y: 4.6, yaw: 1.5708}
+  Paketleme: {x: -0.4, y: -4.4, yaw: -1.5708}
+  Sevkiyat: {x: 10.9, y: -4.8, yaw: -1.5708}
+  Koridor 2: {x: 7.5, y: 2.2, yaw: 0.0}
+  Koridor sonu: {x: 11.0, y: 2.2, yaw: 1.5708}
+  Başlangıç: {x: 0.0, y: 0.0, yaw: 0.0}

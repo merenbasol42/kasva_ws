@@ -210,7 +210,7 @@ def scenario(sites, test):
     """Eşzamansız testi robotla birlikte çalıştırır."""
     async def run():
         rclpy.init(args=['--ros-args', '-p', f'sites_dir:={sites}', '-p', 'site:=depo',
-                         '-p', 'world:=obstacles'])
+                         '-p', 'world:=factory'])
         link, runner = RosLink(), FakeRunner()
         link.executor_.add_node(runner)
         gateway = server.Gateway(Library(link.sites_dir), link, PIN, link.site, installed(sites.parent))

@@ -1,0 +1,276 @@
+<?xml version="1.0"?>
+<sdf version="1.10">
+  <world name="shipping">
+    <physics name="1ms" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <scene>
+      <ambient>0.6 0.6 0.6 1</ambient>
+      <background>0.75 0.85 0.95 1</background>
+      <grid>false</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.7 0.7 0.7 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <direction>-0.3 0.2 -0.9</direction>
+    </light>
+
+    <model name="ground">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+          <material>
+            <ambient>0.85 0.85 0.82 1</ambient>
+            <diffuse>0.85 0.85 0.82 1</diffuse>
+            <specular>0 0 0 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Sevkiyat tesisi: kapılarla ayrılmış dört bölüm. Alan: x -1.5..12, y -5..5. Robot (0, 0)
+         noktasında, giriş holünde başlar. Hol iki kapıyla soğuk odaya (kuzeydoğu) ve rampalara
+         (güneydoğu) açılır, o ikisi arasında da kapı vardır. Güneybatıdaki şarj odasının tek kapısı var.
+         Kapılar 1.3 metredir.
+         Yük rafları burada değil, sites/sevkiyat/site.yaml içindedir: haritaya girmezler. -->
+    <model name="wall_north">
+      <static>true</static>
+      <pose>5.25 5.05 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>13.7 0.1 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>13.7 0.1 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_south">
+      <static>true</static>
+      <pose>5.25 -5.05 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>13.7 0.1 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>13.7 0.1 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_east">
+      <static>true</static>
+      <pose>12.05 0 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.1 10 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.1 10 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_west">
+      <static>true</static>
+      <pose>-1.55 0 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.1 10 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.1 10 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Bölmeler ve kapılar. Duvardaki boşluk door_frame genişliğindedir (1.54 m) -->
+    <model name="hall_wall_1">
+      <static>true</static>
+      <pose>3.6 -4.085 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.1 1.83 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.1 1.83 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="hall_wall_2">
+      <static>true</static>
+      <pose>3.6 0.1 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.1 3.46 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.1 3.46 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="hall_wall_3">
+      <static>true</static>
+      <pose>3.6 4.185 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.1 1.63 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.1 1.63 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="cold_wall_1">
+      <static>true</static>
+      <pose>6.24 0.2 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>5.18 0.1 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>5.18 0.1 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="cold_wall_2">
+      <static>true</static>
+      <pose>11.185 0.2 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>1.63 0.1 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>1.63 0.1 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="charging_wall_1">
+      <static>true</static>
+      <pose>1.2 -3.85 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.1 2.3 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.1 2.3 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="charging_wall_2">
+      <static>true</static>
+      <pose>-1.21 -2.75 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.58 0.1 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.58 0.1 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="charging_wall_3">
+      <static>true</static>
+      <pose>0.885 -2.75 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.53 0.1 0.5</size></box></geometry></collision>
+        <visual name="body_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>0.53 0.1 0.5</size></box></geometry>
+          <material><ambient>0.45 0.50 0.58 1</ambient><diffuse>0.45 0.50 0.58 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <include><uri>model://door_frame</uri><name>door_cold</name><pose>3.6 2.6 0 0 0 0</pose></include>
+    <include><uri>model://door_frame</uri><name>door_docks</name><pose>3.6 -2.4 0 0 0 0</pose></include>
+    <include><uri>model://door_frame</uri><name>door_cold_docks</name><pose>9.6 0.2 0 0 0 1.5708</pose></include>
+    <include><uri>model://door_frame</uri><name>door_charging</name><pose>-0.15 -2.75 0 0 0 1.5708</pose></include>
+
+    <!-- Rampalar. Dorseler binanın dışındadır -->
+    <include><uri>model://dock_door</uri><name>dock_1</name><pose>12.05 -1.3 0 0 0 0</pose></include>
+    <include><uri>model://trailer</uri><name>trailer_1</name><pose>15.25 -1.3 0 0 0 0</pose></include>
+    <include><uri>model://dock_door</uri><name>dock_2</name><pose>12.05 -3.7 0 0 0 0</pose></include>
+    <include><uri>model://trailer</uri><name>trailer_2</name><pose>15.25 -3.7 0 0 0 0</pose></include>
+
+    <!-- Soğuk odanın rafları, paletler ve kolon -->
+    <include><uri>model://high_rack</uri><name>rack_1</name><pose>6.4 4.6 0 0 0 0</pose></include>
+    <include><uri>model://high_rack</uri><name>rack_2</name><pose>9.1 4.6 0 0 0 3.1416</pose></include>
+    <include><uri>model://floor_pallet</uri><name>pallet_1</name><pose>6.2 2 0 0 0 0</pose></include>
+    <include><uri>model://floor_pallet</uri><name>pallet_2</name><pose>5.7 -2.5 0 0 0 0</pose></include>
+    <include><uri>model://floor_pallet</uri><name>pallet_3</name><pose>6.9 -2.5 0 0 0 3.1416</pose></include>
+    <include><uri>model://floor_pallet</uri><name>pallet_4</name><pose>4.3 -4.55 0 0 0 0</pose></include>
+    <include><uri>model://floor_pallet</uri><name>pallet_5</name><pose>2.85 4.5 0 0 0 0</pose></include>
+    <include><uri>model://column</uri><name>column_1</name><pose>1.8 -0.9 0 0 0 0</pose></include>
+
+    <!-- Yerdeki boyalı alanlar, yalnızca görüntü. Yerleri sites/sevkiyat/site.yaml içindeki noktalarla
+         aynıdır -->
+    <model name="zone_receiving">
+      <static>true</static>
+      <pose>-0.4 3.7 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="paint_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>1.2 1 0.002</size></box></geometry>
+          <material><ambient>0.25 0.65 0.35 1</ambient><diffuse>0.25 0.65 0.35 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="zone_cold">
+      <static>true</static>
+      <pose>10.7 2.3 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="paint_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>1 1.2 0.002</size></box></geometry>
+          <material><ambient>0.30 0.50 0.50 1</ambient><diffuse>0.30 0.50 0.50 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="zone_dock_1">
+      <static>true</static>
+      <pose>10.7 -1.3 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="paint_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>1 1.2 0.002</size></box></geometry>
+          <material><ambient>0.20 0.45 0.80 1</ambient><diffuse>0.20 0.45 0.80 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="zone_dock_2">
+      <static>true</static>
+      <pose>10.7 -3.7 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="paint_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>1 1.2 0.002</size></box></geometry>
+          <material><ambient>0.20 0.45 0.80 1</ambient><diffuse>0.20 0.45 0.80 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+    <model name="zone_charging">
+      <static>true</static>
+      <pose>-0.15 -3.9 0.001 0 0 0</pose>
+      <link name="link">
+        <visual name="paint_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><box><size>1 1.2 0.002</size></box></geometry>
+          <material><ambient>0.92 0.75 0.15 1</ambient><diffuse>0.92 0.75 0.15 1</diffuse><specular>0.05 0.05 0.05 1</specular></material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>

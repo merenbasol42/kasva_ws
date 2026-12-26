@@ -1,0 +1,12 @@
+map: harita.yaml
+simulation:
+  world: shipping
+  racks:
+  - [-0.4, 3.7, 1.5708]
+points:
+  Kabul: {x: -0.4, y: 3.7, yaw: 1.5708}
+  Soğuk oda: {x: 10.7, y: 2.3, yaw: 0.0}
+  Rampa 1: {x: 10.7, y: -1.3, yaw: 0.0}
+  Rampa 2: {x: 10.7, y: -3.7, yaw: 0.0}
+  Şarj: {x: -0.15, y: -3.9, yaw: -1.5708}
+  Başlangıç: {x: 0.0, y: 0.0, yaw: 0.0}

@@ -7,7 +7,7 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
 
 - `kasva_control/kasva_control/`: `mission_runner.py` (görev yürütme), `missions.py` (depo ve görev
   dosyaları), `localization.py` (AMCL ile SLAM arasında geçiş), `exploration.py` (otomatik taramada
-  gidilecek yer), `rack.py` (rafı bulma), `line_follower.py` + `line_detection.py`, `obstacle_avoider.py` + `heading_planner.py`
+  gidilecek yer), `rack.py` (rafı bulma), `geometry.py` (ortak hesaplar)
 - `kasva_gateway/kasva_gateway/`: `server.py` (WebSocket), `ros_link.py` (ROS tarafı),
   `library.py` (depo düzenleme), `site_map.py` (harita, taranan harita)
 - `kasva_gateway/web/`: `style.css`, `lang/` (metinler), `js/app.js` (iskelet). `js/` altında üstteki
@@ -16,8 +16,11 @@ Kullanım, launch seçenekleri, konular ve ayarlar `README.md` içindedir; yaln�
     `map/`: `map.js` (bölüm), `view.js` (yer ve yakınlık), `gestures.js`, `drawing.js`, `point-card.js`
   - `ui/`: `widgets.js` (ortak parçalar), `dom.js`, `icons.js`, `theme.js`
   - `core/`: `store.js` (durum ve komutlar), `link.js` (bağlantı), `i18n.js` (dil seçimi)
-- `kasva_bringup/`: `launch/`, `config/`, `sites/depo/` (noktalar ve görevler)
-- `kasva_description/urdf/`: robot modeli. `kasva_gazebo/worlds/`: dünyalar
+- `kasva_simulate/`: `launch/gazebo.launch.py` (Gazebo, robot, köprü), `worlds/`, `models/`, `config/bridge.yaml`,
+  `plugins/<ad>/` (kendi Gazebo eklentilerimiz, C++; `patrol` örnektir, ekleme adımları README'de)
+- `kasva_bringup/`: `launch/` (`warehouse` → `navigate` → `gazebo.launch.py`), `config/`, `sites/` (depolar:
+  harita, noktalar, görevler; kullanıcının verisidir)
+- `kasva_description/urdf/`: robot modeli
 
 `build/`, `install/`, `log/`, `.venv/` ile `.glb`, `.stl`, `.pgm` dosyalarını okuma, aramalara katma.
 
@@ -29,6 +32,8 @@ colcon build --symlink-install --packages-select <paket>
 python3 -m pytest -q src/kasva_control/test                    # 1 dk
 .venv/bin/python -m pytest -q src/kasva_gateway/test           # 1 dk, tarayıcı testleri dahil
 ros2 launch kasva_bringup warehouse.launch.py headless:=true   # depo ve web arayüzü
+colcon test --packages-select kasva_simulate && colcon test-result --verbose    # eklenti testleri
+ros2 launch kasva_simulate gazebo.launch.py world:=warehouse headless:=true rviz:=false   # yalnız simülasyon
 ```
 
 Değişikliğe uyan test dosyasını çalıştır. Gateway testleri aynı `ROS_DOMAIN_ID`'yi kullanır;
@@ -39,7 +44,9 @@ Değişikliğe uyan test dosyasını çalıştır. Gateway testleri aynı `ROS_D
 - Arayüz metni ya da robotun iletisi: kodda metnin kodu (`point.add`) yazılır, metni `web/lang/`
   içindeki her dile eklenir. Robotta `kasva_control/messages.py` kullanılır
 - Gateway iletileri: `kasva_gateway/PROTOCOL.md`
-- `warehouse.sdf` içindeki duvar, raf, engel: `kasva_bringup/scripts/generate_map.py` çalıştırılır
+- Dünyadaki ya da `models/` içindeki sabit engel: `kasva_bringup/scripts/generate_map.py <dünya> <depo>`
+  çalıştırılır (eşleri README'deki dünya tablosunda)
+- Yeni dünya, model dosyası ya da eklenti değişikliği: `kasva_simulate` yeniden derlenir
 - Robot, raf ya da kamera ölçüsü: README'deki "Ayarlar" başlığına bak
 
 ## "github gönderme işi"

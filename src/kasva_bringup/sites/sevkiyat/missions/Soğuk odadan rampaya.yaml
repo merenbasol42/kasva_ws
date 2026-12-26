@@ -1,0 +1,11 @@
+loop: false
+steps:
+- {action: pick, point: Kabul}
+- {action: drop, point: Soğuk oda}
+- {action: wait, seconds: 3.0}
+- {action: pick, point: Soğuk oda}
+- {action: drop, point: Rampa 1}
+- {action: wait, seconds: 3.0}
+- {action: pick, point: Rampa 1}
+- {action: drop, point: Kabul}
+- {action: go, point: Şarj}

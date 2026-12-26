@@ -66,7 +66,7 @@ def start(context):
         name, map_file, simulation = site.name, str(site.map_file), site.simulation
     world = argument('world') or simulation.get('world', 'warehouse')
     rack_model = Path(
-        get_package_share_directory('kasva_gazebo'), 'models', 'load_rack', 'model.sdf')
+        get_package_share_directory('kasva_simulate'), 'models', 'load_rack', 'model.sdf')
 
     racks = [
         Node(

@@ -139,12 +139,13 @@ amcl:
     max_beams: 90
     update_min_d: 0.1             # m
     update_min_a: 0.1             # rad
-    # Odometride beklenen hata. Varsayılan 0.2, buradaki odometri için çok fazla: parçacıklar
-    # dağılır, konum 20 cm'ye kadar şaşar. Odometrisi daha kötü olan gerçek robotta artırın
-    alpha1: 0.002                 # dönüşte yön
-    alpha2: 0.002                 # düz giderken yön
-    alpha3: 0.002                 # düz giderken yol
-    alpha4: 0.002                 # dönüşte yol
+    # Odometride beklenen hata. Büyükse (varsayılan 0.2) parçacıklar dağılır, konum 20 cm'ye kadar
+    # şaşar. Çok küçükse (0.002) robot bir yere sürtüp tekeri kayınca doğru konum parçacıkların
+    # dışında kalır, AMCL onu bir daha bulamaz. Odometrisi daha kötü olan gerçek robotta artırın
+    alpha1: 0.02                  # dönüşte yön
+    alpha2: 0.02                  # düz giderken yön
+    alpha3: 0.02                  # düz giderken yol
+    alpha4: 0.02                  # dönüşte yol
     # Simülasyonda robot, haritanın çıkarıldığı yerden başlar. Başka yerden
     # başlıyorsa RViz'deki "2D Pose Estimate" ile gösterin.
     set_initial_pose: true

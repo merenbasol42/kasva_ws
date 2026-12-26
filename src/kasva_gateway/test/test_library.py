@@ -51,7 +51,7 @@ def test_scanned_map_is_written_like_map_saver(library, sites):
     grid.info.resolution = 0.05
     grid.info.width, grid.info.height = 3, 2
     grid.info.origin.position.x, grid.info.origin.position.y = -1.5, 2.25
-    library.create_site('Oda', *ScanMap(grid).files(), {'world': 'obstacles'})
+    library.create_site('Oda', *ScanMap(grid).files(), {'world': 'factory'})
     folder = sites / 'Oda'
     # İlk satır en büyük y'dir. Kararsız hücre (40) de bilinmeyendir
     assert (folder / 'harita.pgm').read_bytes() == (
@@ -60,7 +60,7 @@ def test_scanned_map_is_written_like_map_saver(library, sites):
         'image': 'harita.pgm', 'mode': 'trinary', 'resolution': 0.05,
         'origin': [-1.5, 2.25, 0], 'negate': 0, 'occupied_thresh': 0.65, 'free_thresh': 0.196}
     assert yaml.safe_load((folder / 'site.yaml').read_text()) == {
-        'map': 'harita.yaml', 'simulation': {'world': 'obstacles'}, 'points': {}}
+        'map': 'harita.yaml', 'simulation': {'world': 'factory'}, 'points': {}}
 
 
 def test_view_shows_the_problems_of_each_step(library):

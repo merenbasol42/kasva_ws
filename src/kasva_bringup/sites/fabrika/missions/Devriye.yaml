@@ -1,0 +1,6 @@
+loop: true
+steps:
+- {action: go, point: Hat arkası}
+- {action: go, point: Mamul}
+- {action: go, point: Kalite kontrol}
+- {action: go, point: Başlangıç}

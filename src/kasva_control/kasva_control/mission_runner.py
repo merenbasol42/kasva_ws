@@ -19,7 +19,7 @@ from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .exploration import Explorer, Grid
-from .heading_planner import inverse_transform, scan_to_points, transform, wrap
+from .geometry import inverse_transform, scan_to_points, transform, wrap
 from .localization import Localization, LocalizationError
 from .messages import CodedError, describe, message, to_json
 from .missions import check, Site, SiteError

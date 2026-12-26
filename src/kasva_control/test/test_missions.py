@@ -38,11 +38,11 @@ def test_everything_survives_reopening(site):
 
 
 def test_scanned_site_remembers_its_world(site):
-    Site.create(site.path.parent, 'Taranan', site.map_file, {'world': 'obstacles'})
+    Site.create(site.path.parent, 'Taranan', site.map_file, {'world': 'factory'})
     again = Site(site.path.parent, 'Taranan')
-    assert again.simulation == {'world': 'obstacles'}
+    assert again.simulation == {'world': 'factory'}
     again.set_point('A', Point(1.0, 0.0))       # nokta eklemek dünyayı silmez
-    assert reopen(again).simulation == {'world': 'obstacles'}
+    assert reopen(again).simulation == {'world': 'factory'}
     assert site.simulation == {}
 
 

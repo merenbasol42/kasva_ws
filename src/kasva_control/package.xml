@@ -3,12 +3,11 @@
 <package format="3">
   <name>kasva_control</name>
   <version>1.0.0</version>
-  <description>Çizgi takibi, engelden kaçma ve görev yürütme düğümleri</description>
+  <description>Görev yürütme, raf taşıma ve otomatik harita tarama</description>
   <maintainer email="merenbasol@gmail.com">Mustafa Eren BAŞOL</maintainer>
   <license>MIT</license>
 
   <exec_depend>action_msgs</exec_depend>
-  <exec_depend>cv_bridge</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>kasva_interfaces</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
@@ -22,7 +21,6 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
-  <exec_depend>visualization_msgs</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

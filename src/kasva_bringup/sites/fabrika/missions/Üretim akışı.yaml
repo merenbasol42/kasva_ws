@@ -1,0 +1,14 @@
+loop: false
+steps:
+- {action: pick, point: Hammadde}
+- {action: drop, point: Hat 1}
+- {action: wait, seconds: 3.0}
+- {action: pick, point: Hat 1}
+- {action: drop, point: Kalite kontrol}
+- {action: wait, seconds: 3.0}
+- {action: pick, point: Kalite kontrol}
+- {action: drop, point: Mamul}
+- {action: wait, seconds: 3.0}
+- {action: pick, point: Mamul}
+- {action: drop, point: Hammadde}
+- {action: go, point: Başlangıç}

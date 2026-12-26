@@ -1,0 +1,6 @@
+loop: true
+steps:
+- {action: go, point: Soğuk oda}
+- {action: go, point: Rampa 1}
+- {action: go, point: Şarj}
+- {action: go, point: Başlangıç}

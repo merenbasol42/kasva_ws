@@ -8,9 +8,9 @@ import math
 
 import numpy as np
 
-from .heading_planner import inverse_transform, transform, wrap
+from .geometry import inverse_transform, transform, wrap
 
-# Rafın ayakları, raf çerçevesinde (kasva_gazebo/models/load_rack/model.sdf ile aynı)
+# Rafın ayakları, raf çerçevesinde (kasva_simulate/models/load_rack/model.sdf ile aynı)
 LEGS = np.array([[0.20, 0.38], [0.20, -0.38], [-0.20, 0.38], [-0.20, -0.38]])
 LEG_RADIUS = 0.025
 

@@ -1,0 +1,6 @@
+loop: true
+steps:
+- {action: go, point: Koridor sonu}
+- {action: go, point: Sevkiyat}
+- {action: go, point: Koridor 2}
+- {action: go, point: Başlangıç}

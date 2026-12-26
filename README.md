@@ -2,8 +2,7 @@
 
 Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
 Robotun üstünde yük asansörü, önündeki yarıkta 180 derece gören bir lidar vardır.
-Robot kamerayla çizgi takip eder, lidarla engellerden kaçarak hedefe gider,
-SLAM Toolbox ile harita çıkarır ve Nav2 ile o haritada yol planlar. Depoda yük
+Robot SLAM Toolbox ile harita çıkarır, Nav2 ile o haritada yol planlar ve depoda yük
 raflarını taşır; görevler bir arayüzde hazırlanıp kaydedilir ve oynatılır.
 
 ## Kurulum
@@ -27,14 +26,6 @@ source ~/Projects/kasva_ws/install/setup.bash
 ## Çalıştırma
 
 Simülasyon kendiliğinden başlar, Play'e basmak gerekmez. Kapatmak için `Ctrl+C`.
-
-### Çizgi takibi
-
-```bash
-ros2 launch kasva_bringup line_follow.launch.py track:=curvy
-```
-
-Pistler: `oval` (kolay, varsayılan), `curvy` (sağlı sollu viraj), `eight` (kendini kesen sekiz).
 
 ### Depo: görev hazırlama ve oynatma
 
@@ -113,8 +104,7 @@ Sonra doğrudan yeni depoyla açmak için `site:="Yeni depo"`, kayıtlı depo a�
 için `scan:=true` verin (bu durumda dönülecek depo olmadığından **Vazgeç** yoktur):
 
 ```bash
-ros2 launch kasva_bringup warehouse.launch.py scan:=true                    # depo dünyası
-ros2 launch kasva_bringup warehouse.launch.py scan:=true world:=obstacles   # engelli alan
+ros2 launch kasva_bringup warehouse.launch.py scan:=true
 ```
 
 - Otomatik taramada robotun başında durun. Lidar 13 cm yüksekliği tarar: ondan alçak ya da havada
@@ -191,19 +181,10 @@ Gazebo dünyası `site.yaml` içindeki `simulation` bölümünden ya da `world:=
 
 ```yaml
 simulation:
-  world: warehouse          # kasva_gazebo/worlds içindeki dünya
+  world: warehouse          # kasva_simulate/worlds içindeki dünya
   racks:
   - [9.3, 2.6, 0.0]         # başlangıçta konacak raflar: x, y, yaw
 ```
-
-### Engelden kaçma
-
-```bash
-ros2 launch kasva_bringup obstacle_avoid.launch.py
-```
-
-Robot engelli alanın iki ucu arasında gidip gelir. RViz'de **2D Goal Pose** ile bir
-yere tıklarsanız devriyeyi bırakıp oraya gider.
 
 ### Haritalama ve navigasyon (SLAM Toolbox + Nav2)
 
@@ -212,28 +193,90 @@ ros2 launch kasva_bringup navigate.launch.py
 ```
 
 RViz'de **2D Goal Pose** ile hedef verin. Robot rotayı planlayıp giderken haritayı da
-çıkarır. Haritayı kaydetmek için, simülasyon açıkken ikinci terminalde (proje kökünde):
+çıkarır. Haritayı bulunduğunuz klasöre kaydetmek için, simülasyon açıkken ikinci terminalde:
 
 ```bash
-ros2 run nav2_map_server map_saver_cli -f src/kasva_bringup/maps/harita
+ros2 run nav2_map_server map_saver_cli -f harita
 ```
-
-Bu komut repodaki hazır haritanın üzerine yazar; saklamak isterseniz başka ad verin.
 
 Kayıtlı haritayla açınca SLAM yerine AMCL çalışır, harita değişmez:
 
 ```bash
-ros2 launch kasva_bringup navigate.launch.py map:=src/kasva_bringup/maps/harita.yaml
+ros2 launch kasva_bringup navigate.launch.py map:=harita.yaml
 ```
 
 Robot haritanın başlangıç noktasında değilse yerini **2D Pose Estimate** ile gösterin.
 
-### Klavyeyle sürme
+### Yalnızca simülasyon
+
+Gazebo'yu, robotu ve ROS köprüsünü açar; robotu süren bir şey başlatmaz:
 
 ```bash
-ros2 launch kasva_bringup sim.launch.py world:=obstacles
-ros2 run teleop_twist_keyboard teleop_twist_keyboard   # ikinci terminalde
+ros2 launch kasva_simulate gazebo.launch.py world:=warehouse
+ros2 run teleop_twist_keyboard teleop_twist_keyboard   # ikinci terminalde, klavyeyle sürmek için
 ```
+
+`world`, `src/kasva_simulate/worlds/` içindeki dosyanın uzantısız adıdır; olmayan bir ad verilirse
+hata mesajı eldeki dünyaları sayar. Her dünyanın noktaları ve görevleri hazır bir deposu vardır;
+onu açmak için `ros2 launch kasva_bringup warehouse.launch.py site:=fabrika`:
+
+| `world:=` | `site:=` | Alan |
+|---|---|---|
+| `warehouse` | `depo` | Küçük depo: iki raf, geniş çevre yolu |
+| `factory` | `fabrika` | İki üretim hattı: ortada geniş yol, hatların arkasında dar cepler |
+| `highbay` | `yuksek_raf` | Yüksek raflı depo: birbirine benzeyen 1.4 metrelik koridorlar |
+| `shipping` | `sevkiyat` | Sevkiyat tesisi: 1.3 metrelik kapılarla ayrılmış odalar ve rampalar |
+
+Yük rafları dünyada değil deponun `site.yaml` dosyasındadır, yalnız `warehouse.launch.py` koyar.
+İkinci raf fizik hesabını ağırlaştırır: dizüstü bilgisayarda simülasyon gerçek zamanın gerisine
+düşebilir (ölçülen hız 0.93).
+
+Yeni dünya eklemek için dosyayı `worlds/` içine koyup paketi yeniden derleyin. Robot her dünyada
+(0, 0) noktasında, +x yönüne bakarak başlar; orası boş olmalıdır. Raf taşıyan robot 0.86 m geniştir:
+geçitleri 1.2 metreden dar yapmayın. Görevdeki noktalar x ve y'de birbirinden 12 metreden uzak
+olmasın; daha büyük alan için `nav2.yaml` içindeki `global_costmap` boyutunu artırın.
+
+#### Hareketli engel
+
+Nav2'yi ve görevleri trafikte denemek için, herhangi bir simülasyon açıkken ikinci terminalde
+sahneye bir çekici ekleyin. Konduğu yerden 5 m düz ileri gidip gelir; önüne robot ya da yük rafı
+çıkınca durur, duvarları ve sabit rafları görmez. Yolu yük rafına ve onun önündeki 1.5 metreye
+girmesin: çekici rafı görüp orada kalır, robot rafa ulaşamaz. Aşağıdaki, `warehouse` dünyasında
+raflar arasındaki orta koridordur (`-Y`: baktığı yön, radyan):
+
+```bash
+ros2 run ros_gz_sim create -name tow_tractor -x 2.4 -y 0 -Y 0 \
+  -file $(ros2 pkg prefix --share kasva_simulate)/models/tow_tractor/model.sdf
+```
+
+Yolu, hızı ve durma mesafesi `models/tow_tractor/model.sdf` içindedir. Bir dünyada hep bulunması
+için dünyanın dosyasına yazın:
+
+```xml
+<include><uri>model://tow_tractor</uri><pose>2.4 0 0 0 0 0</pose></include>
+```
+
+### Plugin ekleme
+
+Kendi Gazebo eklentilerimiz (C++) `src/kasva_simulate/plugins/` altındadır, her klasör bir
+eklentidir. `patrol` hem çekiciyi sürer hem örnektir: Gazebo'ya bağlı kısım `src/patrol.cpp`,
+Gazebo'suz denenebilen mantık `include/route.hpp`, testi `test/test_route.cpp`.
+
+1. `patrol` klasörünü yeni adla kopyalayın (ör. `beacon`) ve içini değiştirin. Sınıfın adı da
+   değişmeli (ör. `Beacon`), dosyanın sonundaki `GZ_ADD_PLUGIN` içinde de. `include/` ve `test/`
+   gerekmiyorsa silin.
+2. `plugins/CMakeLists.txt` sonuna `add_gazebo_plugin(beacon)` satırını ekleyin.
+3. Derleyin: `colcon build --symlink-install --packages-select kasva_simulate`
+4. SDF'te bir `<model>` ya da `<world>` içine, robot için `gazebo.xacro` içindeki `<gazebo>`
+   bölümüne yazın:
+
+   ```xml
+   <plugin filename="kasva_beacon" name="kasva::Beacon"/>
+   ```
+
+`gazebo.launch.py` eklentileri kendisi bulur, ortam değişkeni ayarlamak gerekmez. Terminalde yalnız
+`gzerr` ve `gzwarn` iletileri görünür; `warehouse.launch.py` bunlardan yalnız hataları gösterir,
+hepsi için `logs:=mission_runner,gateway,gazebo` verin.
 
 ### Yük asansörü
 
@@ -256,6 +299,7 @@ ros2 launch kasva_description display.launch.py
 
 | Seçenek | Varsayılan | Anlamı |
 |---|---|---|
+| `world:=ad` | `warehouse` (depoda `site.yaml` içindeki) | Gazebo dünyası |
 | `headless:=true` | `false` | Gazebo penceresini açmaz |
 | `rviz:=false` | `true` (depoda `false`) | RViz'i açmaz |
 | `nvidia:=true` | `false` | Gazebo ve RViz'i NVIDIA ekran kartında çalıştırır (iki ekran kartlı bilgisayarlar için) |
@@ -265,11 +309,11 @@ ros2 launch kasva_description display.launch.py
 | Paket | İçerik |
 |---|---|
 | `kasva_description` | Robotun URDF modeli, sensörleri ve Gazebo eklentileri |
-| `kasva_gazebo` | Dünyalar, pistler, ROS-Gazebo köprü ayarı |
-| `kasva_control` | `line_follower`, `obstacle_avoider` ve `mission_runner` düğümleri |
+| `kasva_simulate` | Gazebo simülasyonu: `gazebo.launch.py`, dünyalar, modeller, kendi eklentilerimiz, ROS köprüsünün ayarı |
+| `kasva_control` | `mission_runner` düğümü: görev yürütme, raf taşıma, otomatik tarama |
 | `kasva_gateway` | Görev arayüzü (web) ve onu ağa sunan `gateway` düğümü |
 | `kasva_interfaces` | Görev mesajı, görev ve tarama servisleri |
-| `kasva_bringup` | Launch dosyaları, düğüm ayarları, RViz düzeni |
+| `kasva_bringup` | Nav2'yi ve depoyu açan launch dosyaları, düğüm ayarları, kayıtlı depolar |
 
 ## Konular
 
@@ -282,15 +326,14 @@ ros2 launch kasva_description display.launch.py
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | robottan |
 | `/scan` | `sensor_msgs/LaserScan` | robottan, 10 Hz, öndeki 180 derece |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | robottan, 1280x720 JPEG, 30 Hz. Ham hali `/camera/image_raw` |
-| `/line_follower/debug_image` | `sensor_msgs/Image` | algılanan çizgi |
-| `/goal_pose` | `geometry_msgs/PoseStamped` | `obstacle_avoider` (`odom` çerçevesinde) veya Nav2 hedefi |
+| `/goal_pose` | `geometry_msgs/PoseStamped` | Nav2 hedefi |
 | `/map` | `nav_msgs/OccupancyGrid` | SLAM Toolbox ya da kayıtlı harita; taranırken arayüze gider |
 | `/mission/status` | `kasva_interfaces/MissionStatus` | görevin durumu ve çalışan adım |
 | `/plan` | `nav_msgs/Path` | Nav2'nin rotası |
 
 ## Ayarlar
 
-Hız, denetleyici kazançları ve hedef noktalar `src/kasva_bringup/config/` altındadır.
+Hız ve denetleyici ayarları `src/kasva_bringup/config/` altındadır.
 Nav2 ve AMCL ayarları `nav2.yaml`, haritalama ayarları `slam.yaml` dosyasındadır.
 `--symlink-install` ile derlediyseniz dosyayı kaydedip launch'ı yeniden başlatmak yeterlidir.
 
@@ -301,11 +344,12 @@ betiğiyle üretilir. Değiştirmek için betiği düzenleyip çalıştırın, s
 blender -b -P src/kasva_description/scripts/build_meshes.py
 ```
 
-Hazır deponun haritası (`sites/depo/harita.yaml`) SLAM ile değil, dünya dosyasından üretilir.
-`warehouse.sdf` içindeki duvar, raf ya da engelleri değiştirirseniz yeniden üretin:
+Hazır depoların haritaları SLAM ile değil, dünya dosyasından üretilir. Bir dünyadaki duvar, raf ya da
+engelleri değiştirirseniz dünyanın ve deposunun adını verip haritayı yeniden üretin; eskisinin
+üzerine yazar:
 
 ```bash
-python3 src/kasva_bringup/scripts/generate_map.py
+python3 src/kasva_bringup/scripts/generate_map.py factory fabrika
 ```
 
 Yük rafının ölçüleri robota göre seçilmiştir; nedenleri `load_rack/model.sdf` başında
@@ -314,19 +358,12 @@ yazar. Ayakların yerini değiştirirseniz `kasva_control/rack.py` içindeki `LE
 
 Çarpışma kutuları, sensör yerleri ve kameranın eğimi (`camera_pitch`)
 `kasva.urdf.xacro` içindedir. Gövde ölçüsü değişirse `nav2.yaml` içindeki `footprint` ile
-`warehouse.yaml` içindeki sınırlar ve `obstacle_avoider.yaml` içindeki koridor genişlikleri de değişmelidir.
-Kameranın eğimi ya da görüş açısı değişirse `line_follower.yaml` içindeki `roi_top` ve
-`roi_bottom` da değişmelidir.
-
-Yeni pist eklemek için `src/kasva_gazebo/scripts/generate_tracks.py` içindeki `TRACKS`
-sözlüğüne kapalı bir eğri ekleyip betiği çalıştırın. Ardından pistin adını
-`sim.launch.py` ve `line_follow.launch.py` içindeki `track` seçeneklerine ekleyip
-yeniden derleyin.
+`warehouse.yaml` içindeki sınırlar da değişmelidir.
 
 ## Testler
 
 ```bash
-colcon test --packages-select kasva_control kasva_gateway
+colcon test --packages-select kasva_control kasva_gateway kasva_simulate
 colcon test-result --verbose
 ```
 
@@ -351,9 +388,6 @@ Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirme
 
 - Lidar robotun arkasını görmez. Yanından geçilen engeller kısa süre hatırlanır, ama
   arkadan yaklaşan bir şey fark edilmez.
-- `obstacle_avoid.launch.py` yalnızca yakın çevreyi bilir, harita tutmaz. U biçimli
-  çıkmazlarda takılabilir; 30 saniye yaklaşamazsa hedefi atlar.
-  Böyle yerlerde `navigate.launch.py` kullanın.
 - Arayüz tek robot ve tek raf tipi içindir. Rafların yerini takip etmez: "Yük al" adımı
   noktada raf bulamazsa görev durur.
 - Robotta yük algılayıcısı yoktur: asansör yukarıdaysa yüklü sayılır. Elle indirilen yükten sonra
@@ -362,8 +396,6 @@ Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirme
   Robot rafın altından geri geri çıkar ve bu sırada arkasını görmez.
 - Taranan harita gerçeğine göre bir dereceye kadar yatık çıkabilir ve duvarlar birkaç santimetre
   kayabilir. Robot aynı haritada konumlandığı için görevler bundan etkilenmez.
-- `obstacle_avoid.launch.py` içinde konum teker odometrisinden gelir ve uzun sürüşlerde yavaş yavaş kayar.
-  `navigate.launch.py` bu kaymayı lidarla düzeltir.
 - Launch dosyaları Gazebo'yu `GZ_IP=127.0.0.1` ile yerel makineye sabitler. Gazebo'ya
   başka bir makineden bağlanacaksanız `GZ_IP` değişkenini kendiniz ayarlayın.
 

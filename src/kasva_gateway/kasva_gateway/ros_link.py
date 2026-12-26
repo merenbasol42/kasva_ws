@@ -7,7 +7,7 @@ import threading
 import time
 
 from geometry_msgs.msg import Twist
-from kasva_control.heading_planner import scan_to_points, transform
+from kasva_control.geometry import scan_to_points, transform
 from kasva_control.missions import SiteError
 from kasva_interfaces.msg import MissionStatus
 from kasva_interfaces.srv import SetScanning, StartMission

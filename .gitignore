@@ -37,3 +37,6 @@ qtcreator-*
 
 # Catkin custom files
 CATKIN_IGNORE
+
+# Şirket belgeleri: repo herkese açık, gönderilmez
+/docs/

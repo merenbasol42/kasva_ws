@@ -257,7 +257,7 @@ def test_scan_grows_and_is_saved_as_a_site(sites, monkeypatch):
         assert runner.calls == [('stop',), ('scan', False, 'Oda')]
         await other.until(lambda latest: latest['sites'] == {
             'type': 'sites', 'sites': ['Oda', 'depo'], 'robot_site': 'Oda'})
-        assert Site(sites, 'Oda').simulation == {'world': 'obstacles'}
+        assert Site(sites, 'Oda').simulation == {'world': 'factory'}
         await other.until(lambda latest: not latest['status']['scanning'])
         assert (await device.ask('open_site', site=''))['ok']
         assert (device.latest['map']['site'], device.latest['map']['width']) == ('Oda', 4)
@@ -330,7 +330,7 @@ def test_scanned_site_remembers_the_racks_of_the_previous_one(sites):
             await asyncio.sleep(0.02)       # harita henüz ulaşmadı
         # Dünya, robotun o an içinde olduğudur; deponun dosyasındaki değil
         assert Site(sites, 'Oda').simulation == {
-            'world': 'obstacles', 'racks': [[9.3, 2.6, 0.0]]}
+            'world': 'factory', 'racks': [[9.3, 2.6, 0.0]]}
     scenario(sites, test)
 
 
