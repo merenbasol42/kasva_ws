@@ -63,7 +63,9 @@ def main():
     ys = np.arange(y_min + RESOLUTION / 2, y_max, RESOLUTION)
     gx, gy = np.meshgrid(xs, ys)
     image = np.full(gx.shape, FREE, dtype=np.uint8)
-    half_cell = RESOLUTION / 2
+    # Tam sınıra düşen hücreler boş kalsın. Yoksa yuvarlama duvarın yalnızca bir yanını
+    # kalınlaştırır, harita dünyaya göre birkaç santimetre kayar
+    half_cell = RESOLUTION / 2 - 1e-6
     for x, y, yaw, kind, size in obstacles:
         dx, dy = gx - x, gy - y
         if kind == 'box':

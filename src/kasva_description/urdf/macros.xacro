@@ -37,9 +37,10 @@
         <origin rpy="${(1 - side) * pi / 2} 0 0"/>
         <geometry><mesh filename="package://kasva_description/meshes/wheel.glb"/></geometry>
       </visual>
-      <!-- İnce çarpışma silindiri: teker yere tek noktadan bassın, odometri kaymasın -->
+      <!-- İnce çarpışma silindiri: teker yere ortasından bassın. Kalınlaşırsa kenarından basar,
+           teker aralığı wheel_separation'dan farklı olur ve odometri dönüşleri yanlış sayar -->
       <collision>
-        <geometry><cylinder radius="${wheel_radius}" length="0.004"/></geometry>
+        <geometry><cylinder radius="${wheel_radius}" length="0.0004"/></geometry>
       </collision>
       <xacro:cylinder_inertial mass="1.5" radius="${wheel_radius}" length="${wheel_width}"/>
     </link>
