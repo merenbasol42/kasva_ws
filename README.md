@@ -1,9 +1,60 @@
+<p align="center">
+  <a href="https://emyax.onrender.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="media/logo-beyaz.png">
+      <img src="media/logo.png" alt="EMYAX Otonom Sistemler" width="320">
+    </picture>
+  </a>
+</p>
+
 # Kasva
 
-Diferansiyel sürüşlü Kasva robotunun ROS 2 Jazzy ve Gazebo Harmonic simülasyonu.
-Robotun üstünde yük asansörü, önündeki yarıkta 230 derece gören bir lidar vardır.
-Robot SLAM Toolbox ile harita çıkarır, Nav2 ile o haritada yol planlar ve depoda yük
-raflarını taşır; görevler bir arayüzde hazırlanıp kaydedilir ve oynatılır.
+**EMYAX Otonom Sistemler**, fabrika ve depo içinde yük taşıyan, yolunu kendi bulan araçlar geliştiren
+bir girişimdir. Kasva bu araçların yazılımıdır: robot alanı gezip haritasını çıkarır, görevler
+tarayıcıdan hazırlanır, robot rafı alıp hedefe bırakır. Zemine çizgi, bant ya da QR kod döşenmez.
+
+[Web sitesi](https://emyax.onrender.com) · [İletişim](https://emyax.onrender.com/#iletisim) ·
+[Kurulum](#kurulum) · [Çalıştırma](#çalıştırma)
+
+![Görev arayüzü: robot simülasyonda rafı mavi alana götürüyor](media/arayuz.png)
+
+## Nasıl çalışır
+
+1. **Haritala.** Robot yeni alanda kendisi dolaşır ya da siz sürersiniz; harita kaydedilir.
+2. **Görevi hazırla.** Haritaya nokta koyup *Yük al*, *Git*, *Yük bırak* adımlarını seçersiniz. Kod
+   yazılmaz; telefon, tablet ya da bilgisayarın tarayıcısı yeter, internet gerekmez.
+3. **Başlat.** Robot rotasını kendisi çizer, önüne çıkan engelin çevresinden dolaşır ve yükü bırakır.
+
+## Bugünkü durum
+
+| | Durum |
+|---|---|
+| **Araç** | Üretildi. TEKNOFEST 2024 finallerinde çizgi ve QR kod izleyerek görev yaptı |
+| **Kasva (bu depo)** | Simülasyonda çalışıyor: haritalama, navigasyon, raf taşıma, web arayüzü |
+| **Sıradaki iş** | Kasva'yı gerçek araca taşımak |
+
+Simülasyondaki robot gerçek araçtan küçüktür; araca geçerken ölçüler eşitlenecektir.
+
+![EMYAX ekibinin ürettiği araç, TEKNOFEST 2024 yarışma alanında](media/arac.jpg)
+
+Araç, TEKNOFEST 2024 Sanayide Dijital Teknolojileri Yarışması için İpek Yolu Otonom Robot Takımı
+tarafından sıfırdan üretildi ve İleri Kategori'de mansiyon ikinciliği aldı.
+
+## Ekip
+
+| Kurucu | Alan |
+|---|---|
+| [Hüseyin Yasir Altay](https://github.com/Yaltay) | Yapay zekâ ve bilgisayarlı görü |
+| [Eren Güzel](https://github.com/ernguzel) | Robotik ve otonom sistemler |
+| [Mustafa Eren Başol](https://github.com/merenbasol42) | Gömülü sistemler ve robot yazılımı |
+
+Tesisinizi anlatmak ya da birlikte çalışmak için [siteden yazın](https://emyax.onrender.com/#iletisim).
+
+## Teknik özet
+
+ROS 2 Jazzy ve Gazebo Harmonic üzerinde çalışır. Robot diferansiyel sürüşlüdür; üstünde yük
+asansörü, önündeki yarıkta 230 derece gören bir lidar vardır. Haritayı SLAM Toolbox ile çıkarır,
+o haritada Nav2 ile yol planlar. Belgenin kalanı kurulumu, kullanımı ve ayarları anlatır.
 
 ## Kurulum
 
@@ -406,3 +457,7 @@ Tarayıcı testlerini venv'in Python'uyla çalıştırın (venv'i etkinleştirme
   başka bir makineden bağlanacaksanız `GZ_IP` değişkenini kendiniz ayarlayın.
 
 Projenin önceki sürümü (gerçek robot düğümleri dahil) `old` branch'indedir.
+
+## Lisans
+
+[MIT](LICENSE)
